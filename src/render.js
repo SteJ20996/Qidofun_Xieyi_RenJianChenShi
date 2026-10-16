@@ -4,7 +4,8 @@
   const U = root.U, D = root.D, K = D.T, TERR = D.TERR;   // K：地形代號（T 留給格子大小）
   const FONT = '"LXGW WenKai TC", "BiauKai", "DFKai-SB", "標楷體", "Kaiti TC", "STKaiti", "KaiTi", "Noto Serif TC", "Noto Serif CJK TC", "PingFang TC", "Microsoft JhengHei", serif';
   const INK = '#1c1a17', INK2 = '#51473b', RED = '#b4392a', PAPER = '#efe5cf';
-  const BODY_INK = { home: '#7a4a2a', ahe: '#5a5a2a', tea: '#3f6a40', herb: '#2f6450', wood: '#6a4425', inn: '#3e4b6e', fish: '#2c5866', nova: '#8a4a2a' };
+  const BODY_INK = { home: '#7a4a2a', ahe: '#5a5a2a', tea: '#3f6a40', herb: '#2f6450', wood: '#6a4425', inn: '#3e4b6e', fish: '#2c5866', nova: '#8a4a2a',
+    ruinW: '#7a6a5a', ruinN: '#7a6a5a', ruinS: '#7a6a5a', ghead: '#5a4a2a', hunter: '#2f4a3a', weave: '#7a3a5a' };
   // 全島圖的顏色
   const MAPC = {
     DEEP: [128, 160, 160], SHALLOW: [160, 188, 182], SAND: [232, 216, 172], GRASS: [226, 220, 186], DIRT: [216, 196, 156], PATH: [190, 154, 104], TRAIL: [204, 176, 128],
@@ -181,6 +182,7 @@
           else if (left) { alpha = 1; scale *= 1.06; if (kk !== K.HERB) color = shade(color, -0.18); }
           else alpha = Math.min(alpha, 0.4);
         }
+        if ((kk === K.WALL || kk === K.DOOR) && g.ruinAt && g.ruinAt(i)) { alpha *= 0.5; color = '#6a5a4a'; }
         if (kk === K.DOOR) this.halo(ox + x * T + T / 2, oy + y * T + T / 2, T * 0.7, 0.7);
         this.drawGlyph(ch, color, ox + x * T + T / 2 + dx, oy + y * T + T / 2 + dy, T * scale, rot, alpha);
       }
@@ -191,7 +193,7 @@
       // 村民
       const near = [];
       for (const v of g.npcs.list) {
-        if (!v.active || v.inside) continue;
+        if (!v.here || v.inside) continue;
         const rx = v.rx, ry = v.ry;
         if (rx < x0 - 1 || rx > x1 + 1 || ry < y0 - 1 || ry > y1 + 1) continue;
         const px = ox + rx * T + T / 2, py = oy + ry * T + T / 2;
@@ -203,6 +205,23 @@
         this.drawGlyph(v.ch, v.def.ink, px, py + bob, T * 0.92, rot, 1);
         near.push({ v, px, py, d: Math.hypot(rx - p.rx, ry - p.ry) });
       }
+      // 野獸
+      const B = g.beasts, night = g.isNight();
+      for (const b of B.list) {
+        const rx = B.rx(b), ry = B.ry(b);
+        if (rx < x0 - 1 || rx > x1 + 1 || ry < y0 - 1 || ry > y1 + 1) continue;
+        const px = ox + rx * T + T / 2, py = oy + ry * T + T / 2, d = b.def;
+        const fade = b.dead ? Math.max(0, 1 - b.dead / 0.6) : 1;
+        const moving = !!b.next, wob = moving ? Math.sin(now * 12 + b.bob) * 0.1 : Math.sin(now * 2 + b.bob) * 0.03;
+        const angry = b.state === 'chase';
+        if (angry) { ctx.fillStyle = 'rgba(180,57,42,' + (0.13 * fade) + ')'; ctx.beginPath(); ctx.arc(px, py, T * 0.62, 0, 7); ctx.fill(); }
+        else this.halo(px, py, T * 0.6, 0.6 * fade);
+        ctx.fillStyle = 'rgba(30,20,10,' + 0.12 * fade + ')'; ctx.beginPath(); ctx.ellipse(px, py + T * 0.38, T * 0.26, T * 0.08, 0, 0, 7); ctx.fill();
+        const ink = b.hitT > 0 ? RED : d.ink;
+        this.drawGlyph(b.type, ink, px + (b.hitT > 0 ? Math.sin(now * 60) * 2 : 0), py - (moving ? Math.abs(Math.sin(now * 12 + b.bob)) * 2 : 0), T * d.size, wob, fade * (b.dead ? 0.8 : 1));
+        if (b.hp < d.hp && !b.dead) { const w = T * 0.7, k = Math.max(0, b.hp / d.hp); ctx.fillStyle = 'rgba(28,26,23,0.25)'; ctx.fillRect(px - w / 2, py - T * 0.66, w, 3); ctx.fillStyle = RED; ctx.fillRect(px - w / 2, py - T * 0.66, w * k, 3); }
+        if (angry && !b.dead) this.drawGlyph('怒', RED, px + T * 0.42, py - T * 0.5, T * 0.34, 0, 0.9);
+      }
       // 玩家：朱砂「人」
       {
         const px = ox + p.rx * T + T / 2, py = oy + p.ry * T + T / 2;
@@ -211,6 +230,12 @@
         ctx.fillStyle = 'rgba(30,20,10,0.16)'; ctx.beginPath(); ctx.ellipse(px, py + T * 0.44, T * 0.3, T * 0.1, 0, 0, 7); ctx.fill();
         this.drawGlyph('人', RED, px, py - (p.moving ? Math.abs(Math.sin(now * 14)) * 2 : 0), T * 0.98, rot, 1);
         if (g.action) { const pr = Math.min(1, g.action.t / g.action.dur); ctx.strokeStyle = RED; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(px, py, T * 0.62, -Math.PI / 2, -Math.PI / 2 + pr * Math.PI * 2); ctx.stroke(); }
+        if (g.player.atkT > 0.25) { const a = (g.player.atkT - 0.25) / 0.2, fx = g.player.fx, fy = g.player.fy; ctx.strokeStyle = 'rgba(28,26,23,' + a * 0.6 + ')'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(px + fx * T * 0.5, py + fy * T * 0.5, T * 0.42, Math.atan2(fy, fx) - 1, Math.atan2(fy, fx) + 1); ctx.stroke(); }
+      }
+      // 打到、被咬：飄起來的字
+      for (const f of g.fx) {
+        const px = ox + f.x * T + T / 2, py = oy + f.y * T + T / 2 - T * 0.6 - f.t * T * 0.9;
+        ctx.globalAlpha = Math.max(0, 1 - f.t / 0.9); this.label(f.text, px, py, Math.round(T * 0.46), f.color, 'bold'); ctx.globalAlpha = 1;
       }
       // 名字與請求：近的才寫
       for (const n of near) {
@@ -270,9 +295,9 @@
         if (b.x + b.w < x0 || b.x > x1 + 1 || b.y + b.h < y0 || b.y > y1 + 1) continue;
         const cx = ox + (b.x + b.w / 2) * T, cy = oy + (b.y + b.h / 2) * T, info = D.BLDGS[id];
         if (id === 'nova' && !world.novaBuilt) { this.drawPlot(g, b, ox, oy, T); continue; }
-        const size = Math.min(b.w - 2, b.h - 2) * T * 0.98;
-        this.drawGlyph(info.body, BODY_INK[id] || INK, cx, cy + T * 0.04, Math.max(size, T * 1.1), 0, 0.82);
-        this.label(id === 'nova' ? '陶娘家' : info.label, cx, oy + b.y * T - T * 0.34, Math.round(T * 0.4), BODY_INK[id] || INK2);
+        const size = Math.min(b.w - 2, b.h - 2) * T * 0.98, ruined = info.ruin && !(g.projects[id] && g.projects[id].done);
+        this.drawGlyph(info.body, BODY_INK[id] || INK, cx, cy + T * 0.04, Math.max(size, T * 1.1), ruined ? 0.12 : 0, ruined ? 0.35 : 0.82);
+        this.label(id === 'nova' ? '陶娘家' : info.ruin ? (ruined ? '棄屋' : '歇腳屋') : info.label, cx, oy + b.y * T - T * 0.34, Math.round(T * 0.4), BODY_INK[id] || INK2);
         // 幫過忙之後看得見的變化
         const f = b.front, side = { x: f.x + b.out.y * 1.5, y: f.y + b.out.x * 1.5 };
         if ((id === 'tea' && g.flags.teaCheap) || (id === 'herb' && g.flags.clinicCheap)) {
@@ -286,8 +311,10 @@
       }
       // 集：地上寫一個淡淡的大字
       const m = world.market; this.drawGlyph('集', '#8a6a4a', ox + (m.x + 0.5) * T, oy + (m.y + 0.5) * T, T * 2.2, 0, 0.18);
-      // 渡口
+      // 渡口、山口、蘆灣村
       if (world.pier) { const e = world.pier.end; this.label('渡口', ox + (e.x + 0.5) * T, oy + (e.y + 0.5) * T + T * 0.85, Math.round(T * 0.36), '#7a5532'); }
+      { const pt = world.pass.tiles, i = pt[pt.length >> 1], qx = i % world.W, qy = (i / world.W) | 0; this.label(world.passOpen ? '東北山口' : '東北山口（坍）', ox + (qx + 0.5) * T, oy + (qy + 0.5) * T - T * 1.1, Math.round(T * 0.38), '#4a3f36', 'bold'); }
+      { const v = world.valley; if (Math.abs(v.x - (x0 + x1) / 2) < 40 && Math.abs(v.y - (y0 + y1) / 2) < 40) this.label('蘆灣村', ox + (v.x + 0.5) * T, oy + (v.y - 4.5) * T, Math.round(T * 0.5), '#5a4a2a', 'bold'); }
     }
     drawPlot(g, b, ox, oy, T) {
       const ctx = this.ctx, x = ox + b.x * T, y = oy + b.y * T, w = b.w * T, h = b.h * T;
@@ -369,8 +396,11 @@
         const c = it.rows[y][x], px = ox + x * TI + TI / 2, py = oy + y * TI + TI / 2, r = U.hash2(x, y, 5);
         if (c === '#') this.drawGlyph((r & 7) === 0 ? '磚' : '牆', '#4a3a2c', px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.1, 0.9);
         else if (c === 'D') { this.halo(px, py, TI * 0.7, 0.8); this.drawGlyph('門', '#8f2c20', px, py, TI * 0.9, 0, 1); }
-        else if (D.FURN[c]) { const f = D.FURN[c]; this.drawGlyph(f.ch, f.ink, px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.08, 1); }
+        else if (c === 'Z' && g.projects[g.scene] && g.projects[g.scene].done) continue;   // 修好的屋，塵掃掉了
+        else if (D.FURN[c]) { const f = D.FURN[c]; this.drawGlyph(f.ch, f.ink, px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.08, c === 'Z' ? 0.6 : 1); }
       }
+      // 棄屋：一層灰
+      if (D.BLDGS[g.scene].ruin && !(g.projects[g.scene] && g.projects[g.scene].done)) { ctx.fillStyle = 'rgba(120,108,90,0.16)'; ctx.fillRect(ox, oy, it.w * TI, it.h * TI); }
       // 夜裡點著燈
       if (darkness(g.min) > 0.05) { const gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.6); gr.addColorStop(0, 'rgba(240,180,80,0.10)'); gr.addColorStop(1, 'rgba(20,20,40,0.28)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h); }
       for (const o of g.occupants(g.scene)) {
@@ -384,7 +414,7 @@
       const p = g.player, px = ox + p.rx * TI + TI / 2, py = oy + p.ry * TI + TI / 2;
       this.halo(px, py, TI * 0.75, 0.9);
       this.drawGlyph('人', RED, px, py - (p.moving ? Math.abs(Math.sin(now * 14)) * 2 : 0), TI * 0.96, p.moving ? Math.sin(now * 14) * 0.1 : 0, 1);
-      this.label(D.BLDGS[g.scene].name, w / 2, oy - TI * 0.45, Math.round(Math.max(18, TI * 0.5)), INK);
+      this.label(g.bldgName(g.scene), w / 2, oy - TI * 0.45, Math.round(Math.max(18, TI * 0.5)), INK);
       if (g.walkTarget) { const a = g.walkTarget; ctx.save(); ctx.strokeStyle = 'rgba(180,57,42,0.6)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(ox + a.x * TI + TI / 2, oy + a.y * TI + TI / 2, TI * 0.4, 0, 7); ctx.stroke(); ctx.restore(); }
     }
 
@@ -396,7 +426,7 @@
       m.fillStyle = PAPER; m.fillRect(0, 0, S, S);
       m.drawImage(this.mapc, cx - R / 2, cy - R / 2, R, R, 0, 0, S, S);
       const k = S / R, tx = (x) => (x - (cx - R / 2) + 0.5) * k, ty = (y) => (y - (cy - R / 2) + 0.5) * k;
-      for (const v of g.npcs.list) { if (!v.active || v.inside) continue; if (Math.abs(v.x - cx) > R / 2 || Math.abs(v.y - cy) > R / 2) continue; m.fillStyle = v.def.ink; m.beginPath(); m.arc(tx(v.rx), ty(v.ry), 2.6, 0, 7); m.fill(); }
+      for (const v of g.npcs.list) { if (!v.here || v.inside) continue; if (Math.abs(v.x - cx) > R / 2 || Math.abs(v.y - cy) > R / 2) continue; m.fillStyle = v.def.ink; m.beginPath(); m.arc(tx(v.rx), ty(v.ry), 2.6, 0, 7); m.fill(); }
       m.fillStyle = RED; m.beginPath(); m.arc(tx(cx), ty(cy), 4, 0, 7); m.fill();
       m.strokeStyle = '#f7efe0'; m.lineWidth = 1.5; m.stroke();
     }
@@ -425,12 +455,20 @@
       }
       for (const id in world.bldgs) {
         if (id === 'nova' && !world.novaBuilt) continue;
-        const b = world.bldgs[id], [x, y] = P(b.x + b.w / 2 - 0.5, b.y - 1.5);
+        const b = world.bldgs[id], [x, y] = P(b.x + b.w / 2 - 0.5, b.y - 1.5), info = D.BLDGS[id];
         if (!world.explored[b.y * W + b.x]) continue;
-        if (S > 420) text(id === 'nova' ? '陶娘家' : D.BLDGS[id].label, x, y, Math.max(10, Math.round(S / 66)), BODY_INK[id] || INK);
+        if (S > 420 || info.ruin) text(id === 'nova' ? '陶娘家' : info.ruin ? (g.projects[id].done ? '歇腳屋' : '棄屋') : info.label, x, y, Math.max(10, Math.round(S / 66)), BODY_INK[id] || INK);
       }
+      // 蘆灣村：走過或聽雲客說起
+      { const v = world.valley, [x, y] = P(v.x, v.y), seen = world.explored[v.y * W + v.x];
+        if (seen || (g.flags.tips && g.flags.tips.luwan)) {
+          if (!seen) { m.save(); m.setLineDash([4, 4]); m.strokeStyle = 'rgba(180,57,42,0.7)'; m.lineWidth = 1.2; m.beginPath(); m.arc(x, y, v.r * k, 0, 7); m.stroke(); m.restore(); }
+          text('蘆灣村', x, y - v.r * k - 8, Math.max(12, Math.round(S / 46)), '#5a4a2a');
+        }
+        const o = world.pass.outer;
+        if (world.explored[o.y * W + o.x]) { const [qx, qy] = P(o.x, o.y); text(world.passOpen ? '山口' : '山口（坍）', qx, qy + 10, Math.max(10, Math.round(S / 66)), '#4a3f36'); } }
       for (const v of g.npcs.list) {
-        if (!v.active || v.inside || !world.explored[v.y * W + v.x]) continue;
+        if (!v.here || v.inside || !world.explored[v.y * W + v.x]) continue;
         const [x, y] = P(v.rx, v.ry); m.fillStyle = v.def.ink; m.beginPath(); m.arc(x, y, Math.max(2.5, k * 1.4), 0, 7); m.fill();
       }
       const pp = g.scene === 'out' ? { x: g.player.rx, y: g.player.ry } : world.bldgs[g.scene].front, [px, py] = P(pp.x, pp.y);

@@ -11,6 +11,16 @@
 - 舊的 64 × 48 demo 沒有參考價值，已經重做；**地圖長寬各至少 300 格**（目前 300 × 300）。
 - 《山海有形》的 repo 只讀，不改、不提交、不推送。
 
+## 擁有者的決定（2026-10-16 第二輪）
+
+- 時間比《山海有形》慢五倍：遊戲一天＝真實 1500 秒（`MIN_PER_SEC`=0.96）。
+- 前期以休閒發育為主；後期可以加城防攻堅、地圖逐步擴大（**這一輪沒做城防**）。
+- 加過路商販、棄屋、野獸；也可以再想別的事。
+- 野獸**可以打殺、取皮肉骨**：兔、土撥鼠無攻擊力，取皮到集上換；野牛、野鹿、野羊攻擊力中等，取皮肉；野狼、野豬傷害偏高但稀少，取皮肉骨，交換、食用或研磨。
+- **魄力**只來自「帶頭做公共的事」（村中建設、修棄屋、趕走闖進村子的野獸、幫商販開商路、走進鄰村），和人望、膽氣分開算。魄力越高，地圖越大、能發現鄰村鄰鎮，名分從村民走向村長、鎮長……國君。
+- 地圖擴大：**近的走路（同一座島上，山口打通），遠的坐船（對岸的鄰鎮，還沒做）**。
+- 這一輪做到第一個鄰村（蘆灣村）與「村長」；鎮長以上只寫成階梯與門檻。
+
 ## 已被否定的方向（不要做回去）
 
 棋盤／回合戰棋／關卡解謎棋；只在俯瞰圖上擺建築等結算；「每天只能做一項公共安排」；橫平豎直的街區；用卡片清單或管理表格取代走動與生活。
@@ -30,12 +40,18 @@
 
 ## 位置
 
-- 規則表 `src/data.js`：地形 `TERR`（`walk`、村民尋路 `cost`、畫字比例 `show`、濃淡 `a`、墨色 `ink`、錯位 `jit`、淡彩 `wash`）、物資 `ITEMS`、採集 `GATHER`（每日基本次數 `per`、耗力 `sta`）、時間（`MIN_PER_SEC`=4/3，遊戲一小時約四十五秒；`START_MIN`=06:40；`NPC_SPEED`=每遊戲分鐘 2.4 格；`PLAYER_SPEED`=每秒 6.2 格；`TRAIL_AT`=26 次踩成小徑）、價錢 `PRICE`／`MARKET_*`、共同建設 `PROJECT`（木二石二草二）、情分 `FAM_LV`、建築 `BLDGS`、屋內 `INTERIORS`／`FURN`、村民 `NPCS`（作息四欄：開始分鐘、去處、在做什麼、對白鍵）、對白 `TALK`、閒談 `GOSSIP`、野外 `AREAS`。
-- 生成 `src/worldgen.js`：固定種子 `SEED`=1016、島心、村心 `VC`、屋舍 `BLDG_SPECS`、田 `FIELDS`、野外位置 `AREA_POS`、遠近門檻 `FAR_R`=55。產出 `problems`（應為空）、`spots`（村民地點）、`nodes`（採集點）。
-- 執行中的世界 `src/world.js`：`pathNPC`（偏好小徑與橋，八方向不穿牆角）、`pathPlayer`、`pathNextTo`、`stepOn`（踩出小徑）、`explore`、`leftOf`／`use`（每日次數）、`bonus`（幫過阿禾、小舟後的加成）、`buildNova`（新屋只立一次）、`toJSON`／`load`。
-- 村民 `src/npc.js`：`blocksFor`（每天錯開 −10 到 +14 分鐘）、`resolve`、`tick`、`placeAll`、`arrive`（陶娘從渡口上岸）、計數器 `stuck`／`cornerCuts`／`steps`／`roadSteps`（測試看這些）。
+- 規則表 `src/data.js`（`MAP_VER`=2）：地形 `TERR`（`walk`、村民尋路 `cost`、畫字比例 `show`、濃淡 `a`、墨色 `ink`、錯位 `jit`、淡彩 `wash`）、物資 `ITEMS`、採集 `GATHER`（每日基本次數 `per`、耗力 `sta`）、時間（`MIN_PER_SEC`=4/3，遊戲一小時約四十五秒；`START_MIN`=06:40；`NPC_SPEED`=每遊戲分鐘 2.4 格；`PLAYER_SPEED`=每秒 6.2 格；`TRAIL_AT`=26 次踩成小徑）、價錢 `PRICE`／`MARKET_*`／貨郎 `PEDDLER`、共同建設 `PROJECTS`（nova 南街添屋、well 修井台、pass 開東北山口、ruinW/N/S 三間棄屋；`req:'head'` 要村長才能發起；`mp` 完成時的魄力；`D.PROJECT` 是 nova 的舊名）、魄力來源 `MP`、名分 `TITLES`、野獸 `BEASTS`（`temper` timid／defend／aggressive、`spd` 每秒格數、`loot`、`n` 數量）、手上傢伙 `WEAPONS`、皮襖 `ARMOR_CUT`=0.7、棄屋箱子 `RUIN_LOOT`、情分 `FAM_LV`、建築 `BLDGS`、屋內 `INTERIORS`／`FURN`、村民 `NPCS`（作息四欄：開始分鐘、去處、在做什麼、對白鍵；`visitor` 過路貨郎、`region:'lu'` 蘆灣村）、對白 `TALK`、閒談 `GOSSIP`、野外 `AREAS`。
+- 生成 `src/worldgen.js`：固定種子 `SEED`=1016、島心、村心 `VC`、屋舍 `BLDG_SPECS`（含三間棄屋與蘆灣三戶）、田 `FIELDS`（f5 在蘆灣）、野外位置 `AREA_POS`、遠近門檻 `FAR_R`=55、蘆灣山谷 `VC2`／`RV`／`RING`（山脊半徑隨方向起伏，山口在朝村子那一面，坍石 `RUBBLE`）。產出 `problems`（應為空，包括「山谷沒有圍好」）、`spots`、`nodes`、`pass`（坍石格、內外口、山谷井邊 `root`）、`valley`、`inValley`、`reachMain`／`reachV`、野獸棲地 `habitats`。
+- 執行中的世界 `src/world.js`：`pathNPC`（偏好小徑與橋，八方向不穿牆角）、`pathPlayer`、`pathNextTo`、`stepOn`（踩出小徑）、`explore`、`leftOf`／`use`（每日次數）、`bonus`（幫過阿禾、小舟後的加成）、`perOf(node, day)`（井台、骨粉、拱田都算在這裡）、`buildNova`（新屋只立一次）、`openPass`（中間一道野徑、兩旁碎石）、`restoreRuin`（瓦補回牆）、`fert`、`raided`、`toJSON`／`load`。
+- 野獸 `src/beasts.js`：`VILLAGE_R`=34 不進村、`LEASH`、`populate`（天亮、入夜補數量，不在人眼前冒出來）、`dawn`、`update(dt, g)`（真實秒數）、`raid`（拱田的野豬）。
+- 村民 `src/npc.js`：`blocksFor`（每天錯開 −10 到 +14 分鐘）、`resolve`、`tick`、`placeAll`、`arrive`（陶娘從渡口上岸）、`visitDay`（過路貨郎哪天來，由 game 給；`v.away`／`v.here`）、計數器 `stuck`／`cornerCuts`／`steps`／`roadSteps`（測試看這些）。
 - 畫面 `src/render.js`：地形代號用 `K`（`T` 是格子大小，別再混用）；淡彩是一格一像素放大平滑；小徑是筆觸不是淡彩；山區兩格寫一個大「山」。
-- 主程式 `src/game.js`：`candidates()`（身邊能做的事，好幾樣就跳選單）、`tapTile()`、`openTalk`／`chat`／`deliver`（一天一次的獎勵）、`openProject`／`contribute`／`checkProject`、`openFurn`、`sleep`、`collapse`（凌晨一點半還沒睡）、`serialize`／`load`（地圖版本遷移）。測試掛勾：`window.RJ = { game, D, U, Game }`。
+- 主程式 `src/game.js`：`candidates()`（身邊能做的事，好幾樣就跳選單；野獸在身邊時 E 直接打）、`attack`／`kill`／`hurt`／`faint`、`maybeRaid`／`driveRaider`／`raidTimeout`、`visitDay`／`peddlerButtons`、`openBoard`／`openProject(pid)`／`contribute(m, pid)`／`checkDone(pid)`、`gainMP`／`checkElection`／`openElection`、`discoverLuwan`、`openRuinFurn`、`tapTile()`、`openTalk`／`chat`／`deliver`（一天一次的獎勵）、`openProject`／`contribute`／`checkProject`、`openFurn`、`sleep`、`collapse`（凌晨一點半還沒睡）、`serialize`／`load`（地圖版本遷移）。測試掛勾：`window.RJ = { game, D, U, Game }`；測試裡 `game.beastsOn=false` 先收起野獸，野獸的測試自己放。
+
+## 仍待擁有者決定
+
+- 鄰鎮在哪、坐船怎麼走、鎮長與之後的名分要做什麼事；城防攻堅的形式；兩村往來（互市、通婚、借物、共同防獸）。
+- 膽氣要不要和野獸、夜行掛鉤（目前只來自遠處採集）。
 
 ## 仍待擁有者決定（開發文件第 16 節）
 

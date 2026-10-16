@@ -18,20 +18,31 @@
     wood: { x: 153, y: 207, w: 6, h: 5, door: 'N', off: 2 },
     inn: { x: 139, y: 214, w: 7, h: 5, door: 'E', off: 2 },
     fish: { x: 181, y: 206, w: 5, h: 4, door: 'W', off: 1 },
-    nova: { x: 129, y: 206, w: 5, h: 4, door: 'N', off: 2 }
+    nova: { x: 129, y: 206, w: 5, h: 4, door: 'N', off: 2 },
+    // 野地裡的三間棄屋
+    ruinW: { x: 98, y: 138, w: 5, h: 4, door: 'S', off: 2 },
+    ruinN: { x: 126, y: 100, w: 5, h: 4, door: 'S', off: 2 },
+    ruinS: { x: 90, y: 206, w: 5, h: 4, door: 'E', off: 1 },
+    // 蘆灣村（東北山谷）
+    ghead: { x: 236, y: 116, w: 6, h: 4, door: 'S', off: 2 },
+    hunter: { x: 248, y: 125, w: 5, h: 4, door: 'W', off: 1 },
+    weave: { x: 236, y: 127, w: 6, h: 4, door: 'N', off: 2 }
   };
+  const VC2 = { x: 244, y: 124 }, RV = 15, RING = 5.5;   // 山谷：圓心、谷的半徑、外圍山的厚度
   const FIELDS = [
     { id: 'f1', x: 113, y: 175, r: 5.4 },
     { id: 'f2', x: 126, y: 169, r: 4.6 },
     { id: 'f3', x: 115, y: 191, r: 4.8 },
-    { id: 'f4', x: 121, y: 204, r: 4.2 }
+    { id: 'f4', x: 121, y: 204, r: 4.2 },
+    { id: 'f5', x: 251, y: 117, r: 2.8, region: 'lu' }
   ];
   // 野外的地方：圓心與半徑；far 由離村心的距離決定
   const AREA_POS = {
     copse: { x: 141, y: 165, r: 6.5 }, stony: { x: 161, y: 176, r: 4.6 }, meadowNear: { x: 133, y: 172, r: 4.6 },
     creek: { x: 172, y: 205, r: 14 }, pier: { x: 0, y: 0, r: 6 },
     north: { x: 150, y: 66, r: 24 }, west: { x: 62, y: 142, r: 22 }, bamboo: { x: 188, y: 104, r: 10 },
-    eastwood: { x: 228, y: 178, r: 15 }, meadow: { x: 82, y: 216, r: 18 }, cape: { x: 0, y: 0, r: 12 }, westcreek: { x: 80, y: 148, r: 12 }
+    eastwood: { x: 228, y: 178, r: 15 }, meadow: { x: 82, y: 216, r: 18 }, cape: { x: 0, y: 0, r: 12 }, westcreek: { x: 80, y: 148, r: 12 },
+    lucove: { x: 246, y: 112, r: 9 }
   };
   const FAR_R = 55;
 
@@ -196,6 +207,31 @@
       t[si] = T.SPRING;
     }
 
+    // ---------- 3b. 東北山谷：一圈山圍住蘆灣村，只有朝村子那一面的山口，被崩下來的石頭堵著 ----------
+    const inValley = new Uint8Array(N);
+    const pu = (() => { const dx = VC.x - VC2.x, dy = VC.y - VC2.y, l = Math.hypot(dx, dy); return { x: dx / l, y: dy / l }; })();
+    const passTiles = [];
+    const segDist = (x, y, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, k = U.clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1); return Math.hypot(x - ax - vx * k, y - ay - vy * k); };
+    const pIn = { x: VC2.x + pu.x * (RV - 4), y: VC2.y + pu.y * (RV - 4) }, pOut = { x: VC2.x + pu.x * (RV + RING + 6), y: VC2.y + pu.y * (RV + RING + 6) };
+    // 山脊的內緣與厚度都隨方向起伏，不是一個圓圈
+    const ridgeR = (th, x, y) => Math.max(13, RV + 2.4 * Math.sin(3 * th + 1.1) + 1.6 * Math.sin(5 * th + 0.3) + (U.fbm(x / 7, y / 7, SEED + 78) - 0.5) * 3);
+    const ridgeW = (th) => RING + 1.2 * Math.sin(4 * th + 2.0);
+    disc(VC2.x, VC2.y, RV + RING + 7, (x, y, i, d) => {
+      if (!land[i]) return;
+      const th = Math.atan2(y - VC2.y, x - VC2.x), r0 = ridgeR(th, x, y), r1 = r0 + ridgeW(th);
+      if (d < r0) { inValley[i] = 1; const k = t[i]; if (k !== T.SAND) t[i] = U.rand2(x, y, SEED + 74) < 0.05 && d > r0 - 3 ? T.TREE : U.rand2(x, y, SEED + 75) < 0.04 ? T.FLOWER : T.GRASS; return; }
+      if (d <= r1) {
+        if (segDist(x, y, pIn.x, pIn.y, pOut.x, pOut.y) <= 1.6) { t[i] = T.RUBBLE; passTiles.push(i); }
+        else t[i] = T.MOUNTAIN;
+      } else if (d <= r1 + 2 && t[i] !== T.STREAM && segDist(x, y, pIn.x, pIn.y, pOut.x, pOut.y) > 3 && U.rand2(x, y, SEED + 79) < 0.5) t[i] = U.rand2(x, y, SEED + 80) < 0.5 ? T.ROCK : T.GRAVEL;   // 山腳的碎石
+    });
+    // 谷外山口前清一小塊空地
+    disc(pOut.x, pOut.y, 3, (x, y, i) => { if (land[i] && t[i] !== T.RUBBLE && t[i] !== T.MOUNTAIN && t[i] !== T.STREAM) t[i] = T.GRASS; });
+    const passInfo = { tiles: passTiles, inner: { x: Math.round(pIn.x), y: Math.round(pIn.y) }, outer: { x: Math.round(pOut.x), y: Math.round(pOut.y) } };
+
+    // 棄屋四周的雜樹石頭清開一點，好走近
+    for (const id of ['ruinW', 'ruinN', 'ruinS']) { const b = BLDG_SPECS[id]; disc(b.x + b.w / 2, b.y + b.h / 2, 6, (x, y, i) => { const k = t[i]; if (k === T.TREE || k === T.FOREST || k === T.ROCK || k === T.MOUNTAIN || k === T.GRAVEL || k === T.BAMBOO) t[i] = U.rand2(x, y, SEED + 76) < 0.1 ? T.FLOWER : T.GRASS; }); }
+
     // ---------- 4. 村邊的林子、石灘、草地 ----------
     const notBuilt = (i) => t[i] !== T.STREAM && t[i] !== T.SPRING && land[i];
     { const a = AREA_POS.copse; disc(a.x, a.y, a.r, (x, y, i, d) => { if (!notBuilt(i)) return; const r = U.rand2(x, y, SEED + 71); const edge = d > a.r - 1.6;
@@ -234,9 +270,19 @@
         t[I(x, y)] = D.BLDGS[id].planned ? T.PLOT : edge ? T.WALL : T.BODY;
       }
       if (!D.BLDGS[id].planned) t[I(dx, dy)] = T.DOOR;
-      t[I(b.front.x, b.front.y)] = T.DIRT;
+      if (D.BLDGS[id].ruin) {   // 棄屋：牆塌了幾處，只剩碎瓦
+        b.shards = [];
+        for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) {
+          const i = I(x, y), corner = (x === s.x || x === s.x + s.w - 1) && (y === s.y || y === s.y + s.h - 1);
+          if (t[i] === T.WALL && !corner && U.rand2(x, y, SEED + 77) < 0.42) { t[i] = T.SHARD; b.shards.push(i); }
+        }
+      }
+      t[I(b.front.x, b.front.y)] = D.BLDGS[id].ruin ? T.GRASS : T.DIRT;
       const f2 = I(b.front.x + ox, b.front.y + oy); if (TERR[t[f2]].walk || t[f2] === T.TREE) t[f2] = T.DIRT;
     }
+    const well2 = { x: VC2.x - 1, y: VC2.y - 1 };
+    disc(well2.x, well2.y, 2.2, (x, y, i) => { if (inValley[i] && TERR[t[i]].walk) t[i] = T.DIRT; });
+    t[I(well2.x, well2.y)] = T.WELL;
     const well = { x: VC.x, y: VC.y + 1 };
     disc(well.x, well.y, 2.6, (x, y, i) => { if (notBuilt(i)) t[i] = T.DIRT; });
     t[I(well.x, well.y)] = T.WELL;
@@ -320,7 +366,7 @@
     };
     const rootTile = { x: well.x, y: well.y + 2 };
     const anchors = [];
-    for (const id in bldgs) anchors.push(bldgs[id].front);
+    for (const id in bldgs) if (!D.BLDGS[id].ruin && !D.BLDGS[id].region) anchors.push(bldgs[id].front);
     anchors.push({ x: board.x, y: board.y + 1 }, { x: market.x, y: market.y });
     if (pier) anchors.push(pier.root);
     anchors.sort((a, b) => Math.hypot(a.x - rootTile.x, a.y - rootTile.y) - Math.hypot(b.x - rootTile.x, b.y - rootTile.y));
@@ -341,7 +387,7 @@
     };
     // 東岬：島最東邊的海岸
     let capeX = 0, capeY = 0;
-    for (let y = 100; y < 220; y++) for (let x = W - 1; x > capeX; x--) if (land[I(x, y)]) { if (x > capeX) { capeX = x; capeY = y; } break; }
+    for (let y = 150; y < 220; y++) for (let x = W - 1; x > capeX; x--) if (land[I(x, y)]) { if (x > capeX) { capeX = x; capeY = y; } break; }
     AREA_POS.cape.x = capeX - 4; AREA_POS.cape.y = capeY;
     const P = AREA_POS;
     trailTo(P.copse.x, P.copse.y, P.copse.r - 1);
@@ -353,6 +399,13 @@
     trailTo(P.eastwood.x, P.eastwood.y, P.eastwood.r - 3);
     trailTo(P.bamboo.x, P.bamboo.y, P.bamboo.r);
     trailTo(P.cape.x, P.cape.y, 8);
+    trailTo(passInfo.outer.x, passInfo.outer.y, 1.5);   // 到東北山口前
+    for (const id of ['ruinW', 'ruinN', 'ruinS']) { const f = bldgs[id].front; trailTo(f.x, f.y, 0.5); }
+    // 蘆灣村自己的小徑：從井邊連到各家門口與山口內側
+    { const root2 = { x: well2.x, y: well2.y + 2 }; t[I(root2.x, root2.y)] = T.PATH;
+      const a2 = ['ghead', 'hunter', 'weave'].map((id) => bldgs[id].front).concat([passInfo.inner]);
+      for (const a of a2) { const p = find(I(a.x, a.y), I(root2.x, root2.y), villageCost, { minCost: 0.6, diag: true }); if (!p) { problems.push('蘆灣小徑接不到 (' + a.x + ',' + a.y + ')'); continue; } lay([I(a.x, a.y)].concat(p), T.PATH); }
+      passInfo.root = root2; }
 
     // ---------- 9. 走得到哪裡（八方向、不穿牆角） ----------
     const walk = (i) => TERR[t[i]].walk;
@@ -364,6 +417,18 @@
           if (reach[ni] || !walk(ni)) continue;
           if (dx && dy && (!walk(I(nx, cy)) || !walk(I(cx, ny)))) continue;
           reach[ni] = 1; q.push(ni); } } }
+    // 山谷裡另算一次（山口打通前，從村子走不到）
+    const reachV = new Uint8Array(N);
+    { const r2 = passInfo.root, s = I(r2.x, r2.y), q = [s]; reachV[s] = 1;
+      for (let h = 0; h < q.length; h++) { const c = q[h], cx = c % W, cy = (c / W) | 0;
+        for (let d = 0; d < 8; d++) { const dx = U.DX[d], dy = U.DY[d], nx = cx + dx, ny = cy + dy; if (!inb(nx, ny)) continue; const ni = I(nx, ny);
+          if (reachV[ni] || !walk(ni)) continue;
+          if (dx && dy && (!walk(I(nx, cy)) || !walk(I(cx, ny)))) continue;
+          reachV[ni] = 1; q.push(ni); } } }
+    let leak = 0; for (let i = 0; i < N; i++) if (reach[i] && reachV[i]) leak++;
+    if (leak) problems.push('山谷沒有圍好：從村子走得進蘆灣村（' + leak + ' 格）');
+    const reachMain = reach.slice();
+    for (let i = 0; i < N; i++) if (reachV[i]) reach[i] = 1;   // 下面放採集點、地點時兩邊都算
     const accessOf = (i) => { const out = []; const x = i % W, y = (i / W) | 0;
       for (let d = 0; d < 8; d++) { const nx = x + U.DX[d], ny = y + U.DY[d]; if (inb(nx, ny) && reach[I(nx, ny)]) out.push(I(nx, ny)); }
       return out; };
@@ -371,7 +436,7 @@
     // ---------- 10. 採集點 ----------
     const areas = {};
     for (const id in D.AREAS) {
-      const a = AREA_POS[id], far = Math.hypot(a.x - VC.x, a.y - VC.y) > FAR_R;
+      const a = AREA_POS[id], far = id !== 'lucove' && Math.hypot(a.x - VC.x, a.y - VC.y) > FAR_R;
       areas[id] = Object.assign({ id, x: a.x, y: a.y, r: a.r, far }, D.AREAS[id]);
     }
     const nodes = [], nodeAt = new Int16Array(N).fill(-1);
@@ -381,9 +446,10 @@
       disc(f.x, f.y, f.r * 1.5, (x, y, i) => { if (t[i] === T.FIELD) tiles.push(i); });
       fields[f.id] = tiles;
       if (!tiles.some((i) => reach[i])) problems.push('田 ' + f.id + ' 走不到');
-      addNode({ id: 'rice:' + f.id, kind: 'rice', area: null, x: f.x, y: f.y, tiles, far: false, field: f.id });
+      addNode({ id: 'rice:' + f.id, kind: 'rice', area: null, x: f.x, y: f.y, tiles, far: false, field: f.id, region: f.region });
     }
     addNode({ id: 'water:well', kind: 'water', area: null, x: well.x, y: well.y, tiles: [I(well.x, well.y)], far: false });
+    addNode({ id: 'water:well2', kind: 'water', area: null, x: well2.x, y: well2.y, tiles: [I(well2.x, well2.y)], far: false, region: 'lu' });
     const pick = (areaId, kind, count, ok, convert) => {
       const a = areas[areaId], cand = [];
       disc(a.x, a.y, a.r, (x, y, i) => { if (nodeAt[i] < 0 && ok(i) && (TERR[t[i]].walk ? reach[i] : accessOf(i).length)) cand.push(i); });
@@ -417,6 +483,8 @@
     pick('meadow', 'grass', 4, isT(T.GRASS, T.FLOWER), T.HERB);
     pick('cape', 'fish', 3, isT(T.SHALLOW));
     pick('westcreek', 'fish', 2, isT(T.STREAM));
+    pick('lucove', 'fish', 2, isT(T.SHALLOW));
+    for (const n of nodes) if (n.area === 'lucove') n.region = 'lu';
 
     // ---------- 11. 村民去的地點 ----------
     const spots = {};
@@ -443,6 +511,14 @@
     spots.herbField = nearest(AREA_POS.meadowNear.x, AREA_POS.meadowNear.y + 2, (i) => t[i] === T.GRASS, 6);
     spots.clayBank = nearest(AREA_POS.stony.x + 3, AREA_POS.stony.y, (i, x, y) => adjTo(T.STREAM)(i, x, y), 9);
     if (pier) { spots.pierEnd = pier.end; spots.pierRoot = pier.root; }
+    spots.marketP = nearest(market.x, market.y + 1, (i) => t[i] === T.DIRT || t[i] === T.PATH, 3);
+    // 蘆灣村
+    for (const id of ['ghead', 'hunter', 'weave']) spots['front:' + id] = bldgs[id].front;
+    spots.luWell = nearest(well2.x - 1, well2.y, (i) => reachV[i] && TERR[t[i]].walk && t[i] !== T.WELL, 3);
+    spots.luField = mid(fields.f5.filter((i) => reachV[i]), FIELDS[4]);
+    spots.luShore = nearest(AREA_POS.lucove.x, AREA_POS.lucove.y + 2, (i, x, y) => reachV[i] && (adjTo(T.SHALLOW)(i, x, y) || adjTo(T.DEEP)(i, x, y)), 10);
+    spots.luGate = nearest(passInfo.inner.x - Math.round(pu.x * 2), passInfo.inner.y - Math.round(pu.y * 2), (i) => reachV[i], 4);
+    spots.hunterYard = side(bldgs.hunter);
     // 村裡那座橋的兩頭（小舟家那條路上）
     { let bridge = null, bd = 1e9;
       for (let i = 0; i < N; i++) if (t[i] === T.BRIDGE) { const d = Math.hypot(i % W - bldgs.fish.front.x, ((i / W) | 0) - bldgs.fish.front.y); if (d < bd) { bd = d; bridge = i; } }
@@ -462,9 +538,34 @@
     }
     for (const n of nodes) if (!n.tiles.some((i) => reach[i] || accessOf(i).length)) problems.push('採集點 ' + n.id + ' 走不到');
     for (const id in bldgs) { const f = bldgs[id].front; if (!reach[I(f.x, f.y)]) problems.push('門前 ' + id + ' 走不到'); }
+    for (const id of ['ghead', 'hunter', 'weave']) { const f = bldgs[id].front; if (reachMain[I(f.x, f.y)]) problems.push('山口沒堵住：' + id); }
 
-    return { W, H, seed: SEED, ver: D.MAP_VER, t, land, elev, bldgs, nodes, nodeAt, areas, spots, vc: VC, well, board, market, pier, fields, streams, reach, problems, specs: BLDG_SPECS };
+    // ---------- 12. 野獸的棲地：各種獸愛待的格子（離村子遠、走得到、不在山谷裡） ----------
+    const near = (x, y, r, ks) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (inb(x + dx, y + dy) && ks.indexOf(t[I(x + dx, y + dy)]) >= 0) return true; } return false; };
+    const dd = (x, y, p) => Math.hypot(x - p.x, y - p.y);
+    const hab = { '兔': [], '鼠': [], '鹿': [], '羊': [], '牛': [], '豬': [], '狼': [] };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = I(x, y), k = t[i];
+      if (!reachMain[i] || inValley[i]) continue;
+      const fv = dd(x, y, VC); if (fv < 40) continue;
+      const grass = k === T.GRASS || k === T.FLOWER;
+      if (grass && (dd(x, y, AREA_POS.meadow) < 30 || U.rand2(x, y, SEED + 91) < 0.25)) hab['兔'].push(i);
+      if ((grass || k === T.GRAVEL) && near(x, y, 2, [T.ROCK])) hab['鼠'].push(i);
+      if (grass && fv > 45 && near(x, y, 2, [T.TREE, T.FOREST])) hab['鹿'].push(i);
+      if ((grass || k === T.GRAVEL) && (dd(x, y, AREA_POS.north) < 34 || near(x, y, 3, [T.MOUNTAIN]))) hab['羊'].push(i);
+      if (grass && fv > 45 && (dd(x, y, AREA_POS.meadow) < 26 || dd(x, y, { x: 222, y: 150 }) < 22)) hab['牛'].push(i);
+      if (grass && fv > 50 && near(x, y, 2, [T.BAMBOO, T.FOREST])) hab['豬'].push(i);
+      if (grass && fv > 60 && (dd(x, y, AREA_POS.west) < 32 || dd(x, y, AREA_POS.eastwood) < 22)) hab['狼'].push(i);
+    }
+    for (const k in hab) {
+      hab[k].sort((a, b) => U.hash2(a, 11, SEED) - U.hash2(b, 11, SEED));
+      hab[k] = hab[k].slice(0, 500);
+      if (hab[k].length < 20) problems.push(D.BEASTS[k].name + '的棲地太小（' + hab[k].length + ' 格）');
+    }
+
+    const valley = { x: VC2.x, y: VC2.y, r: RV, well: well2 };
+    return { W, H, seed: SEED, ver: D.MAP_VER, t, land, elev, bldgs, nodes, nodeAt, areas, spots, vc: VC, well, board, market, pier, fields, streams, reach, reachMain, reachV, inValley, problems, specs: BLDG_SPECS, pass: passInfo, valley, habitats: hab };
   }
 
-  root.WorldGen = { generate, VC, BLDG_SPECS };
+  root.WorldGen = { generate, VC, VC2, BLDG_SPECS };
 })(typeof window !== 'undefined' ? window : globalThis);

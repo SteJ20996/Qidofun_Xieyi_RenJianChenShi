@@ -37,6 +37,10 @@
       this.uses = {};
       this.bonus = { rice: 0, fish: 0 };
       this.novaBuilt = false;
+      this.passOpen = false; this.wellFixed = false;
+      this.restored = new Set();   // 修好的棄屋
+      this.fert = {};              // 施過骨粉的田：節點 → 到第幾天為止
+      this.pass = gen.pass; this.valley = gen.valley; this.habitats = gen.habitats;
       this.changed = [];          // 地形改過的格子（給畫面更新淡彩與地圖）
       this.find = U.makePather(this.W, this.H);
       this.interiors = {};
@@ -97,9 +101,15 @@
 
     // ---------- 採集點 ----------
     nodeOf(x, y) { if (!this.inb(x, y)) return null; const k = this.nodeAt[this.i(x, y)]; return k >= 0 ? this.nodes[k] : null; }
-    perOf(node) { return D.GATHER[node.kind].per + (this.bonus[node.kind] || 0); }
+    perOf(node, day) {
+      let n = D.GATHER[node.kind].per + (this.bonus[node.kind] || 0);
+      if (node.id === 'water:well' && this.wellFixed) n += 2;
+      if (node.kind === 'rice' && day !== undefined && this.fert[node.id] >= day) n += 1;
+      if (node.kind === 'rice' && this.raided && this.raided.node === node.id && this.raided.day === day) n = Math.max(0, n - 2);   // 被野豬拱了
+      return n;
+    }
     usedOf(node, day) { const u = this.uses[node.id]; return u && u.d === day ? u.n : 0; }
-    leftOf(node, day) { return Math.max(0, this.perOf(node) - this.usedOf(node, day)); }
+    leftOf(node, day) { return Math.max(0, this.perOf(node, day) - this.usedOf(node, day)); }
     use(node, day) { const u = this.uses[node.id]; if (u && u.d === day) u.n++; else this.uses[node.id] = { d: day, n: 1 }; }
 
     // ---------- 南街添屋：材料齊了，地基上立起一間屋 ----------
@@ -114,6 +124,26 @@
       this.novaBuilt = true;
       return true;
     }
+    // 開東北山口：坍石清掉，鋪成野徑
+    openPass() {
+      if (this.passOpen) return false;
+      // 中間鋪一道路，兩旁是撬開後的碎石
+      const a = this.pass.inner, b = this.pass.outer, vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy;
+      for (const i of this.pass.tiles) {
+        const x = i % this.W, y = (i / this.W) | 0, k = U.clamp(((x - a.x) * vx + (y - a.y) * vy) / L2, 0, 1), d = Math.hypot(x - a.x - vx * k, y - a.y - vy * k);
+        this.t[i] = d <= 0.75 ? T.TRAIL : T.GRAVEL; this.changed.push(i);
+      }
+      this.passOpen = true;
+      return true;
+    }
+    // 修好棄屋：塌掉的牆補回去
+    restoreRuin(id) {
+      if (this.restored.has(id) || !this.bldgs[id] || !this.bldgs[id].shards) return false;
+      for (const i of this.bldgs[id].shards) { this.t[i] = T.WALL; this.changed.push(i); }
+      this.restored.add(id);
+      return true;
+    }
+    inValley(x, y) { return this.inb(x, y) && !!this.gen.inValley[this.i(x, y)]; }
     bldgAtDoor(x, y) { return this.inb(x, y) ? this.doorAt.get(this.i(x, y)) || null : null; }
     isOpen(id) { return id !== 'nova' || this.novaBuilt; }
 
@@ -131,11 +161,16 @@
     toJSON() {
       const foot = [];
       for (let i = 0; i < this.N; i++) if (this.foot[i] >= 3 && this.t[i] !== T.TRAIL) foot.push(i, this.foot[i]);
-      return { uses: this.uses, foot, trails: [...this.trails], explored: U.rleEncode(this.explored), novaBuilt: this.novaBuilt };
+      return { uses: this.uses, foot, trails: [...this.trails], explored: U.rleEncode(this.explored), novaBuilt: this.novaBuilt,
+        passOpen: this.passOpen, wellFixed: this.wellFixed, restored: [...this.restored], fert: this.fert };
     }
     load(o, sameMap) {
       this.uses = (o && o.uses) || {};
       if (o && o.novaBuilt) this.buildNova();
+      if (o && o.passOpen) this.openPass();
+      if (o && o.wellFixed) this.wellFixed = true;
+      if (o && Array.isArray(o.restored)) for (const id of o.restored) this.restoreRuin(id);
+      if (o && o.fert) this.fert = o.fert;
       if (!o || !sameMap) return;   // 地圖改過：踩出的小徑與走過的地方作廢，其他照舊
       if (Array.isArray(o.foot)) for (let k = 0; k + 1 < o.foot.length; k += 2) { const i = o.foot[k]; if (i >= 0 && i < this.N) this.foot[i] = o.foot[k + 1]; }
       if (Array.isArray(o.trails)) for (const i of o.trails) { if (this.t[i] === T.GRASS || this.t[i] === T.FLOWER) { this.t[i] = T.TRAIL; this.trails.add(i); } }

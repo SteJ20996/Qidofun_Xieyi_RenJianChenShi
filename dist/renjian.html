@@ -28,6 +28,9 @@ kbd { display: inline-block; min-width: 1.35em; padding: 0 .3em; margin: 0 2px; 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
+#hud::before { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px 20px rgba(180, 57, 42, .55); opacity: 0; transition: opacity .25s; }
+#hud.hurt::before { opacity: 1; transition: none; }
+#title { color: var(--red-2); }
 #hud > * { pointer-events: auto; }
 
 /* 左上：朱砂印、日子、三條數值 */
@@ -47,6 +50,7 @@ kbd { display: inline-block; min-width: 1.35em; padding: 0 .3em; margin: 0 2px; 
 .bar { --p: .5; display: grid; grid-template-columns: 1.2em 1fr; align-items: center; gap: 6px; font: 14px/1 var(--font); }
 .bar i { position: relative; height: 8px; border-radius: 4px; background: rgba(28, 26, 23, .1); overflow: hidden; border: 1px solid rgba(28, 26, 23, .3); }
 .bar i::after { content: ''; position: absolute; inset: 0; width: calc(var(--p) * 100%); border-radius: 4px; transition: width .3s ease; }
+.bar.hp i::after { background: linear-gradient(90deg, #8f2c20, #d0533f); }
 .bar.full i::after { background: linear-gradient(90deg, #8a6a1f, #c9a24a); }
 .bar.sta i::after { background: linear-gradient(90deg, #2f5a40, #5a8a6a); }
 .bar.joy i::after { background: linear-gradient(90deg, #3a4a80, #6a7ab0); }
@@ -184,8 +188,9 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     <div id="seal" title="人間塵世"><span>人</span><span>間</span><span>塵</span><span>世</span></div>
     <div id="clockcard">
       <div id="clock"><b id="dayname">第一日</b><span id="period">清晨</span></div>
-      <div id="clock2"><span id="hhmm">06:40</span><span class="dot">·</span><span id="weather">晴</span></div>
+      <div id="clock2"><span id="hhmm">06:40</span><span class="dot">·</span><span id="weather">晴</span><span class="dot">·</span><span id="title">村民</span></div>
       <div id="bars">
+        <div class="bar hp" id="bar-hp"><span>命</span><i></i></div>
         <div class="bar full" id="bar-full"><span>飽</span><i></i></div>
         <div class="bar sta" id="bar-sta"><span>力</span><i></i></div>
         <div class="bar joy" id="bar-joy"><span>愜</span><i></i></div>
@@ -232,7 +237,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   <div class="start-card">
     <div class="series">「寫意」系列</div>
     <h1><span>人間</span><span>塵世</span></h1>
-    <p class="intro">一座由字寫成的小島，島上一個村子。早晨有人下田，有人開茶肆；你也是村裡的一個人。去村外找材料，幫鄰居把手邊的事做成，看村子慢慢多出一間屋、一位鄰人。</p>
+    <p class="intro">一座由字寫成的小島，島上一個村子。早晨有人下田，有人開茶肆；你也是村裡的一個人。去村外找材料、打獵，幫鄰居把手邊的事做成，看村子慢慢多出一間屋、一位鄰人。帶頭的事做多了，大夥會推你當村長；東北的山那邊，還有別的村子。</p>
     <div id="start-save"></div>
     <div class="start-btns">
       <button id="b-continue" type="button" class="primary">繼續這段日子</button>
@@ -428,7 +433,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   'use strict';
   const D = {};
 
-  D.MAP_VER = 1;          // 地圖版本：改了生成規則就加一，舊存檔讀進來時會檢查位置
+  D.MAP_VER = 2;          // 地圖版本：改了生成規則就加一，舊存檔讀進來時會檢查位置（2：東北山谷的蘆灣村、三間棄屋）
   D.SAVE_KEY = 'xieyi.renjian.save.v1';
   D.W = 300; D.H = 300;
 
@@ -465,11 +470,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   def(24, 'HERB', { ch: '草', walk: true, cost: 2.4, show: 1, a: 1, ink: '#3f6a2a', size: 0.92 });
   def(25, 'PIER', { ch: '埠', walk: true, cost: 1, show: 1, a: 0.92, ink: '#7a5532', size: 0.8, wash: [176, 140, 96, 0.34] });
   def(26, 'SPRING', { ch: '泉', show: 1, a: 1, ink: '#2f5f70', size: 1.0, wash: [120, 166, 168, 0.5] });
+  def(27, 'SHARD', { ch: '瓦', show: 1, a: 0.55, ink: '#6a5a4a', size: 0.7, jit: 3, wash: [150, 130, 108, 0.16] });     // 棄屋塌掉的牆
+  def(28, 'RUBBLE', { ch: '坍', show: 1, a: 0.92, ink: '#4a3f36', size: 0.9, jit: 2, wash: [120, 108, 96, 0.3] });    // 山口崩下來的石頭
   D.T = T; D.TERR = TERR;
   D.isWater = (t) => t === T.DEEP || t === T.SHALLOW || t === T.STREAM || t === T.SPRING;
 
   // ---------- 物資 ----------
-  D.ITEMS = ['米', '魚', '木', '石', '草', '水', '茶'];
+  D.ITEMS = ['米', '魚', '木', '石', '草', '水', '茶', '皮', '肉', '骨', '骨粉', '藥膏'];
+  D.CORE_ITEMS = 7;   // 前七樣總是顯示在背包列；後面的有了才顯示
   D.ITEM_INFO = {
     '米': '田裡收的米。可以在自己的灶上煮成飯，也可以送人。',
     '魚': '溪邊、渡口或海邊收的魚。烤了好吃，也是阿禾想要的。',
@@ -477,7 +485,12 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     '石': '石坡上撿的石頭。打地基用。',
     '草': '草地上割的草。能當草藥，也能當茅草蓋屋頂。',
     '水': '井裡汲的水。茶肆用得很兇。',
-    '茶': '在茶肆買的一包茶葉。'
+    '茶': '在茶肆買的一包茶葉。',
+    '皮': '野獸的皮。集上、貨郎收；蘆灣村的織娘拿來縫衣。',
+    '肉': '野獸的肉。在自己的灶上烤熟或燉飯；集上、貨郎也收。',
+    '骨': '野狼、野豬的骨頭。在家裡的臼研成骨粉，或拿去賣。',
+    '骨粉': '研碎的骨頭。撒在田裡，那片田今明兩天多收一回米；也能賣。',
+    '藥膏': '貨郎賣的藥膏。抹上去，命 +30。'
   };
 
   // 採集點的種類：物資、動作、耗力、每日基本次數、花的時間（秒）
@@ -491,7 +504,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   };
 
   // ---------- 時間 ----------
-  D.MIN_PER_SEC = 4 / 3;      // 真實一秒＝遊戲一分二十秒；一個時辰（遊戲一小時）約四十五秒
+  D.MIN_PER_SEC = 0.96;       // 比《山海有形》慢五倍：遊戲一天＝真實二十五分鐘，一個時辰（一小時）約一分鐘
   D.START_MIN = 6 * 60 + 40;
   D.NPC_SPEED = 2.4;           // 村民每遊戲分鐘走幾格
   D.PLAYER_SPEED = 6.2;        // 玩家每真實秒走幾格
@@ -500,11 +513,48 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
 
   // ---------- 價錢（文） ----------
   D.PRICE = { tea: 2, teaCheap: 1, leaf: 3, leafCheap: 2, clinic: 4, clinicCheap: 2, innRest: 2 };
-  D.MARKET_SELL = { '米': 1, '魚': 2, '木': 1, '石': 1, '草': 1 };   // 你賣給集上
+  D.MARKET_SELL = { '米': 1, '魚': 2, '木': 1, '石': 1, '草': 1, '皮': 2, '肉': 2, '骨': 1, '骨粉': 3 };   // 你賣給集上
   D.MARKET_BUY = { '米': 2, '魚': 3 };                               // 你在集上買
+  D.PEDDLER = { buy: { '皮': 3, '肉': 3, '骨': 2, '骨粉': 4 }, sell: { '刀': 15, '藥膏': 4 } };   // 過路貨郎
 
-  // ---------- 共同建設 ----------
-  D.PROJECT = { name: '南街添屋', need: { '木': 2, '石': 2, '草': 2 } };
+  // ---------- 共同建設（榜上的村中事、棄屋的修繕） ----------
+  // need：材料；mp：完成時長的魄力；req：'head' 要當上村長才能發起
+  D.PROJECTS = {
+    nova: { name: '南街添屋', need: { '木': 2, '石': 2, '草': 2 }, mp: 5, about: '魯生要在南街蓋一間屋。島外有位陶匠想搬來，屋蓋好了她就來。' },
+    well: { name: '修井台', need: { '石': 3, '木': 1 }, mp: 2, req: 'head', about: '井台裂了，汲水時總灑掉一半。砌一圈新石台，井每天能多汲兩桶。' },
+    pass: { name: '開東北山口', need: { '木': 4, '石': 6, '草': 2 }, mp: 4, req: 'head', about: '東北的山口崩了，石頭把路堵死。搭木架、撬開坍石、鋪上碎石，就能走到山那邊的蘆灣村。' },
+    ruinW: { name: '修繕林邊棄屋', need: { '木': 3, '石': 2, '草': 2 }, mp: 3, ruin: true, about: '補牆、換門、鋪新茅草，林邊就多一處能歇腳的屋子。' },
+    ruinN: { name: '修繕北坡棄屋', need: { '木': 3, '石': 2, '草': 2 }, mp: 3, ruin: true, about: '補牆、換門、鋪新茅草，北坡就多一處能歇腳的屋子。' },
+    ruinS: { name: '修繕草甸棄屋', need: { '木': 3, '石': 2, '草': 2 }, mp: 3, ruin: true, about: '補牆、換門、鋪新茅草，草甸就多一處能歇腳的屋子。' }
+  };
+  D.PROJECT = D.PROJECTS.nova;
+  D.MATS = ['木', '石', '草'];
+
+  // ---------- 魄力與名分 ----------
+  // 魄力只從「帶頭做公共的事」來；人望是大家認可你，膽氣是你敢去遠處，魄力是你敢挑起事來
+  D.MP = { nova: 5, well: 2, pass: 4, ruin: 3, raid: 2, route: 3, luwan: 2 };
+  D.TITLES = [
+    { id: 'villager', name: '村民' },
+    { id: 'head', name: '村長', mp: 10, renown: 10, how: '魄力 10、人望 10，大夥就會推你當村長' },
+    { id: 'town', name: '鎮長', locked: '要先從渡口坐船到對岸的鄰鎮（之後開放）' },
+    { id: 'county', name: '縣令', locked: '之後開放' },
+    { id: 'lord', name: '國君', locked: '之後開放' }
+  ];
+
+  // ---------- 野獸 ----------
+  // temper：timid 見人就跑、從不咬人；defend 被打才還手；aggressive 靠近就撲上來。spd：每真實秒幾格（人是 6.2，跑得掉）
+  D.BEASTS = {
+    '兔': { name: '野兔', hp: 4, dmg: 0, spd: 3.6, temper: 'timid', loot: { '皮': 1 }, n: 12, ink: '#7a6a50', size: 0.7 },
+    '鼠': { name: '土撥鼠', hp: 5, dmg: 0, spd: 3.0, temper: 'timid', loot: { '皮': 1 }, n: 8, ink: '#6a5a40', size: 0.66 },
+    '鹿': { name: '野鹿', hp: 16, dmg: 5, spd: 4.4, temper: 'defend', loot: { '皮': 1, '肉': 2 }, n: 8, ink: '#8a5a2a', size: 0.9 },
+    '羊': { name: '野羊', hp: 16, dmg: 5, spd: 3.4, temper: 'defend', loot: { '皮': 1, '肉': 2 }, n: 6, ink: '#6a6a5a', size: 0.86 },
+    '牛': { name: '野牛', hp: 30, dmg: 9, spd: 2.8, temper: 'defend', loot: { '皮': 2, '肉': 3 }, n: 4, ink: '#4a3a2a', size: 1.0 },
+    '豬': { name: '野豬', hp: 30, dmg: 13, spd: 3.8, temper: 'aggressive', aggro: 4, loot: { '皮': 1, '肉': 3, '骨': 1 }, n: 3, ink: '#3a2e26', size: 0.95 },
+    '狼': { name: '野狼', hp: 26, dmg: 13, spd: 4.6, temper: 'aggressive', aggro: 5, aggroNight: 9, loot: { '皮': 1, '肉': 1, '骨': 2 }, n: 3, ink: '#2f2f36', size: 0.95 }
+  };
+  D.WEAPONS = { '拳': 2, '棍': 5, '刀': 8, '獵刀': 10 };   // 手上拿的，打一下扣幾點命
+  D.WEAPON_ORDER = ['拳', '棍', '刀', '獵刀'];
+  D.ARMOR_CUT = 0.7;                                     // 穿著皮襖，被咬只疼七成
 
   // ---------- 情分 ----------
   D.FAM_LV = [[0, '生疏'], [2, '面熟'], [5, '相識'], [9, '熟絡'], [14, '知交']];
@@ -520,12 +570,27 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     wood: { name: '木坊', body: '坊', label: '木坊', owner: 'lu', interior: 'wood' },
     inn: { name: '客棧', body: '棧', label: '客棧', owner: 'yun', interior: 'inn' },
     fish: { name: '小舟家', body: '舍', label: '漁家', owner: 'zhou', interior: 'fishhome' },
-    nova: { name: '新屋', body: '舍', label: '陶娘家', owner: 'tao', interior: 'pottery', planned: true }
+    nova: { name: '新屋', body: '舍', label: '陶娘家', owner: 'tao', interior: 'pottery', planned: true },
+    ruinW: { name: '林邊棄屋', body: '舍', label: '棄屋', owner: null, interior: 'ruin', ruin: true },
+    ruinN: { name: '北坡棄屋', body: '舍', label: '棄屋', owner: null, interior: 'ruin', ruin: true },
+    ruinS: { name: '草甸棄屋', body: '舍', label: '棄屋', owner: null, interior: 'ruin', ruin: true },
+    ghead: { name: '葛老家', body: '宅', label: '葛老家', owner: 'ge', interior: 'farm', region: 'lu' },
+    hunter: { name: '獵戶家', body: '舍', label: '獵戶家', owner: 'hu', interior: 'hunter', region: 'lu' },
+    weave: { name: '織坊', body: '坊', label: '織坊', owner: 'xian', interior: 'weave', region: 'lu' }
+  };
+  // 棄屋箱底的東西（一次）與信
+  D.RUIN_LOOT = {
+    ruinW: { coins: 4, items: { '骨': 1 }, note: '箱底壓著一封泛黃的信：「今年雨水少，我們搬去東北的蘆灣投靠親戚。屋子留給後來的人。」' },
+    ruinN: { coins: 3, items: { '皮': 1 }, note: '箱底刻著幾個字：「北嶺的狼夜裡會下山，莫在外頭過夜。」' },
+    ruinS: { coins: 6, items: {}, note: '箱底有張字條：「草甸的野牛性子烈，別去招惹。」' }
   };
 
   // 屋內：# 牆、. 地、D 門、N 主人的位置，其他是家具（見 FURN）
   D.INTERIORS = {
-    home: ['#########', '#B..C..S#', '#.......#', '#...T...#', '#.......#', '#.......#', '####D####'],
+    home: ['#########', '#B..C..S#', '#.......#', '#...T..Q#', '#.......#', '#.......#', '####D####'],
+    ruin: ['#######', '#B.Z.O#', '#.....#', '#Z..T.#', '###D###'],
+    hunter: ['#########', '#B..V..S#', '#.N.....#', '#...T..V#', '#.......#', '####D####'],
+    weave: ['#########', '#L..L..B#', '#.N.....#', '#...T...#', '#.......#', '####D####'],
     farm: ['#########', '#B..A..S#', '#.N.....#', '#...T..F#', '#.......#', '####D####'],
     tea: ['###########', '#K.N...F..#', '#.........#', '#.Y..Y..Y.#', '#.U..U..U.#', '#.........#', '#####D#####'],
     herb: ['#########', '#H.N...R#', '#.......#', '#.T...A.#', '#.......#', '#.......#', '####D####'],
@@ -538,7 +603,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     B: { ch: '床', ink: '#6a4a33' }, S: { ch: '灶', ink: '#8f3a24' }, C: { ch: '櫃', ink: '#6a4a33' }, T: { ch: '桌', ink: '#6a4a33' },
     U: { ch: '凳', ink: '#7a5a40' }, Y: { ch: '茶', ink: '#3f6a40' }, K: { ch: '爐', ink: '#8f3a24' }, H: { ch: '藥', ink: '#3f6a2a' },
     R: { ch: '榻', ink: '#6a4a33' }, W: { ch: '木', ink: '#7a5532' }, J: { ch: '案', ink: '#6a4a33' }, P: { ch: '陶', ink: '#9a5a35' },
-    G: { ch: '窯', ink: '#8f3a24' }, X: { ch: '網', ink: '#3f6474' }, F: { ch: '缸', ink: '#4f5f66' }, A: { ch: '簍', ink: '#7a6a40' }
+    G: { ch: '窯', ink: '#8f3a24' }, X: { ch: '網', ink: '#3f6474' }, F: { ch: '缸', ink: '#4f5f66' }, A: { ch: '簍', ink: '#7a6a40' },
+    Q: { ch: '臼', ink: '#5f5c56' }, O: { ch: '箱', ink: '#6a4a33' }, Z: { ch: '塵', ink: '#9a8f80' }, V: { ch: '皮', ink: '#8a5a2a' }, L: { ch: '機', ink: '#6a4a5a' }
   };
 
   // ---------- 村民 ----------
@@ -586,13 +652,39 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       about: '新屋落成後搬來的陶匠。', helped: '答應等窯火旺了，燒個碗送你。（陶作還沒做進來）',
       sched: [[0, 'in', '睡著', 'sleep'], [360, 'in', '吃早飯', 'home'], [420, 'clayBank', '在溪邊挖陶土', 'clay'], [600, 'novaFront', '在門前捏陶', 'craft'], [660, 'in', '吃午飯', 'home'],
         [720, 'novaFront', '在門前做陶器', 'craft'], [870, 'market3', '在集上擺陶器', 'market'], [1050, 'in:tea', '在茶肆喝茶', 'tea'], [1110, 'in', '回家吃晚飯', 'home'], [1260, 'in', '睡著', 'sleep']]
+    },
+    // 過路貨郎：只在他來的日子出現，從渡口上岸、在集上擺攤、傍晚搭船走
+    {
+      id: 'fan', name: '老范', ch: '販', ink: '#5a4a7a', home: null, visitor: true, need: { item: '米', n: 2 },
+      about: '搭船往來各島的貨郎，隔幾天來村集擺一回攤。', helped: '商路開了：往後每三天來一回。',
+      sched: [[0, 'away', '不在島上', 'away'], [420, 'pierEnd', '剛下船', 'walk'], [450, 'marketP', '在集上擺攤', 'market'], [1020, 'pierEnd', '收攤回船上', 'walk'], [1075, 'away', '搭船走了', 'away']]
+    },
+    // 蘆灣村（東北山谷）：山口打通前，他們在山那邊過自己的日子
+    {
+      id: 'ge', name: '葛老', ch: '長', ink: '#5a4a2a', home: 'ghead', region: 'lu', need: { item: '米', n: 3 },
+      about: '蘆灣村的村長，鬍子白了一半。', helped: '答應往後兩村有事互相照應。（兩村的往來還沒做進來）',
+      sched: [[0, 'in', '睡著', 'sleep'], [360, 'in', '吃早飯', 'home'], [450, 'luWell', '在井邊跟人說話', 'well'], [540, 'luField', '看田', 'work'], [660, 'in', '吃午飯', 'home'],
+        [750, 'luShore', '在灣邊看船', 'sea'], [900, 'luWell', '在井邊歇著', 'well'], [1080, 'in', '回家吃晚飯', 'home'], [1260, 'in', '睡著', 'sleep']]
+    },
+    {
+      id: 'hu', name: '石虎', ch: '獵', ink: '#2f4a3a', home: 'hunter', region: 'lu', need: { item: '骨', n: 2 },
+      about: '蘆灣村的獵戶，山裡的野獸他最熟。', helped: '送了你一把舊獵刀。',
+      sched: [[0, 'in', '睡著', 'sleep'], [330, 'in', '磨刀', 'home'], [400, 'luGate', '在山口那邊巡看', 'work'], [660, 'in', '吃午飯', 'home'], [720, 'hunterYard', '在門前硝皮', 'craft'],
+        [960, 'luWell', '在井邊跟人聊天', 'chat'], [1110, 'in', '回家吃晚飯', 'home'], [1260, 'in', '睡著', 'sleep']]
+    },
+    {
+      id: 'xian', name: '阿線', ch: '織', ink: '#7a3a5a', home: 'weave', region: 'lu', need: { item: '皮', n: 3 },
+      about: '蘆灣村織坊的織娘，手巧。', helped: '替你縫了一件皮襖，野獸咬上來只疼七成。',
+      sched: [[0, 'in', '睡著', 'sleep'], [360, 'in', '吃早飯', 'home'], [420, 'in', '織布', 'work'], [660, 'in', '吃午飯', 'home'], [780, 'luWell', '在井邊打水', 'well'],
+        [840, 'in', '織布', 'work'], [1020, 'luShore', '在灣邊洗布', 'wash'], [1110, 'in', '回家吃晚飯', 'home'], [1260, 'in', '睡著', 'sleep']]
     }
   ];
   // 地點的白話名（村民「往哪裡去」用）
   D.SPOT_NAME = {
     field1: '田裡', field2: '田裡', fieldShade: '田埂', fishBank: '溪邊', pierEnd: '渡口', pierRoot: '渡口', market1: '集上', market2: '集上', market3: '集上', market4: '集上',
     bridgeW: '橋頭', bridgeE: '橋頭', woodYard: '木坊前', plotSide: '南街', novaFront: '南街', wellSide: '井邊', teaFront: '茶肆門口', herbField: '田邊草地', herbYard: '草堂前',
-    clayBank: '溪邊石灘', boardFront: '榜前', aheFront: '阿禾家', zhouFront: '小舟家'
+    clayBank: '溪邊石灘', boardFront: '榜前', aheFront: '阿禾家', zhouFront: '小舟家',
+    marketP: '集上', luWell: '井邊', luField: '田裡', luShore: '灣邊', luGate: '山口', hunterYard: '獵戶家門前'
   };
 
   // ---------- 對白 ----------
@@ -662,8 +754,46 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       thanks1: '謝謝你！等窯火旺了，我燒個碗送你。',
       thanks: '米收下了，今晚煮粥。', done: '今天的米夠了。',
       house: '這間屋是大家一起湊出來的，我會好好住。'
+    },
+    fan: {
+      hello: ['我是老范，跑船賣貨的。這島我隔幾天來一回。', '來看看，刀、藥膏，都是對岸帶來的。', '今天風順，船來得早。'],
+      walk: '船靠岸了，貨得一擔一擔挑上來。', market: '刀、藥膏，要的趁早；皮、肉、骨粉我也收，價錢比集上好。', home: '今天的生意做完了。',
+      need1: '這一趟路上的乾糧吃光了。你要是有米，給我兩把，回頭我常來。',
+      need: '路上還得吃，再給我兩把米吧。',
+      thanks1: '好！這份情我記著。往後我每三天來一回，村裡要什麼，我從對岸帶過來。',
+      thanks: '米收下了，路上不怕餓。', done: '今天的米夠了。',
+      house: '你們村添了新屋？下回我帶幾樣家用的來。'
+    },
+    ge: {
+      hello: ['外頭的人？山口崩了這麼久，你是怎麼過來的？我是葛老，這兒的村長。', '來啦，坐。', '山那邊的村子近來可好？'],
+      well: '井邊人多，話也多。', work: '灣邊的田薄，收成一向不好。', sea: '從前船多，如今一個月見不到幾艘。', home: '天晚了，回去路上小心狼。',
+      need1: '灣邊的田薄，今年的米又不夠吃。你們村若有米，給我三把，我記你一份情。',
+      need: '米還是不太夠，再給三把吧。',
+      thanks1: '好，好。往後兩村就是鄰居了，有事互相照應。',
+      thanks: '這份米，我替村裡收下。', done: '今天的米夠了，多謝。',
+      house: '聽說你們南街添了新屋，熱鬧。'
+    },
+    hu: {
+      hello: ['石虎。打獵的。', '山裡的狼最近多了，晚上別在外頭晃。', '野豬衝過來時，往旁邊閃。'],
+      work: '這幾天山口外頭有狼的腳印。', craft: '皮要先刮乾淨，再用灰水泡。', chat: '野牛看著笨，被惹毛了跑得比你想得快。', home: '收工了。',
+      need1: '箭頭快用完了，狼骨、豬骨磨的最好。給我兩塊骨頭，我送你一樣好東西。',
+      need: '骨頭總是不夠用，再給兩塊吧。',
+      thanks1: '拿去，這把舊獵刀還利。比柴刀趁手。',
+      thanks: '骨頭收下了。', done: '今天的骨頭夠了。',
+      house: '你們那邊的事，我在山口都聽說了。'
+    },
+    xian: {
+      hello: ['我是阿線，在織坊織布。', '你這身衣裳該補了。', '灣邊的水洗布最乾淨。'],
+      work: '經線要繃緊，緯線要打密。', well: '打水洗布，一天跑好幾趟。', wash: '布泡在灣水裡，曬起來特別白。', home: '天黑了，燈下織不好。',
+      need1: '冬天快到了，村裡想縫幾件皮襖。給我三張皮，我先替你縫一件。',
+      need: '皮還差一些，再給三張吧。',
+      thanks1: '量好了，穿上試試。野獸咬上來，有這層皮擋著，疼也少三成。',
+      thanks: '皮收下了，夠縫半件了。', done: '今天的皮夠了。',
+      house: '新屋落成？真好。'
     }
   };
+  // 當上村長之後，大家打招呼的頭一句
+  D.HEAD_GREET = '村長，';
 
   // 茶肆閒談：依村裡的情況挑一句
   D.GOSSIP = {
@@ -676,7 +806,12 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     north: '北嶺那邊石頭多，就是路遠，得沿著溪往北走上好一陣子。',
     west: '西林的樹又高又密，進去可別迷了路。',
     meadow: '西南草甸開花的時候，整片都是香的。',
-    rain: '下雨天，來茶肆的人就多。'
+    rain: '下雨天，來茶肆的人就多。',
+    peddler: '渡口隔幾天會靠一艘貨船，船上的老范賣刀賣藥膏，也收皮肉。',
+    ruins: '野地裡有幾間沒人住的舊屋，從前的人搬走了。修一修還能住。',
+    luwan: '東北山那邊從前有個蘆灣村，山口崩了以後，就沒人過去了。',
+    beasts: '野豬夜裡會下山拱田，阿禾為這事頭疼得很。',
+    head: '大夥說，村裡的事該有個人出來帶頭。'
   };
 
   // 野外的地方（worldgen 依此放置）；far：離村子遠，第一次在那裡採集會長膽氣
@@ -692,7 +827,13 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     eastwood: { name: '東林', kind: 'wood', tip: '過了溪往東走，有片東林，很少人去。' },
     meadow: { name: '西南草甸', kind: 'grass', tip: '村子西南有片草甸，草又多又嫩，青嵐說那裡的草藥最好。' },
     cape: { name: '東岬', kind: 'fish', tip: '島的最東頭有個岬角，浪大，魚也肥。' },
-    westcreek: { name: '西澗', kind: 'fish', tip: '西邊的西澗水清，魚多，就是要走一段路。' }
+    westcreek: { name: '西澗', kind: 'fish', tip: '西邊的西澗水清，魚多，就是要走一段路。' },
+    lucove: { name: '蘆灣', kind: 'fish', tip: '蘆灣村就在灣邊，水淺魚多。' }
+  };
+  // 不是採集處的地名（全島圖上寫名字、雲客會說起）
+  D.PLACES = {
+    luwan: { name: '蘆灣村', tip: '東北的山後面從前有個蘆灣村，山口崩了以後就斷了往來。哪天山口打通了，可以去看看。' },
+    gate: { name: '東北山口', tip: '' }
   };
 
   root.D = D;
@@ -720,20 +861,31 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     wood: { x: 153, y: 207, w: 6, h: 5, door: 'N', off: 2 },
     inn: { x: 139, y: 214, w: 7, h: 5, door: 'E', off: 2 },
     fish: { x: 181, y: 206, w: 5, h: 4, door: 'W', off: 1 },
-    nova: { x: 129, y: 206, w: 5, h: 4, door: 'N', off: 2 }
+    nova: { x: 129, y: 206, w: 5, h: 4, door: 'N', off: 2 },
+    // 野地裡的三間棄屋
+    ruinW: { x: 98, y: 138, w: 5, h: 4, door: 'S', off: 2 },
+    ruinN: { x: 126, y: 100, w: 5, h: 4, door: 'S', off: 2 },
+    ruinS: { x: 90, y: 206, w: 5, h: 4, door: 'E', off: 1 },
+    // 蘆灣村（東北山谷）
+    ghead: { x: 236, y: 116, w: 6, h: 4, door: 'S', off: 2 },
+    hunter: { x: 248, y: 125, w: 5, h: 4, door: 'W', off: 1 },
+    weave: { x: 236, y: 127, w: 6, h: 4, door: 'N', off: 2 }
   };
+  const VC2 = { x: 244, y: 124 }, RV = 15, RING = 5.5;   // 山谷：圓心、谷的半徑、外圍山的厚度
   const FIELDS = [
     { id: 'f1', x: 113, y: 175, r: 5.4 },
     { id: 'f2', x: 126, y: 169, r: 4.6 },
     { id: 'f3', x: 115, y: 191, r: 4.8 },
-    { id: 'f4', x: 121, y: 204, r: 4.2 }
+    { id: 'f4', x: 121, y: 204, r: 4.2 },
+    { id: 'f5', x: 251, y: 117, r: 2.8, region: 'lu' }
   ];
   // 野外的地方：圓心與半徑；far 由離村心的距離決定
   const AREA_POS = {
     copse: { x: 141, y: 165, r: 6.5 }, stony: { x: 161, y: 176, r: 4.6 }, meadowNear: { x: 133, y: 172, r: 4.6 },
     creek: { x: 172, y: 205, r: 14 }, pier: { x: 0, y: 0, r: 6 },
     north: { x: 150, y: 66, r: 24 }, west: { x: 62, y: 142, r: 22 }, bamboo: { x: 188, y: 104, r: 10 },
-    eastwood: { x: 228, y: 178, r: 15 }, meadow: { x: 82, y: 216, r: 18 }, cape: { x: 0, y: 0, r: 12 }, westcreek: { x: 80, y: 148, r: 12 }
+    eastwood: { x: 228, y: 178, r: 15 }, meadow: { x: 82, y: 216, r: 18 }, cape: { x: 0, y: 0, r: 12 }, westcreek: { x: 80, y: 148, r: 12 },
+    lucove: { x: 246, y: 112, r: 9 }
   };
   const FAR_R = 55;
 
@@ -898,6 +1050,31 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       t[si] = T.SPRING;
     }
 
+    // ---------- 3b. 東北山谷：一圈山圍住蘆灣村，只有朝村子那一面的山口，被崩下來的石頭堵著 ----------
+    const inValley = new Uint8Array(N);
+    const pu = (() => { const dx = VC.x - VC2.x, dy = VC.y - VC2.y, l = Math.hypot(dx, dy); return { x: dx / l, y: dy / l }; })();
+    const passTiles = [];
+    const segDist = (x, y, ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, k = U.clamp(((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy), 0, 1); return Math.hypot(x - ax - vx * k, y - ay - vy * k); };
+    const pIn = { x: VC2.x + pu.x * (RV - 4), y: VC2.y + pu.y * (RV - 4) }, pOut = { x: VC2.x + pu.x * (RV + RING + 6), y: VC2.y + pu.y * (RV + RING + 6) };
+    // 山脊的內緣與厚度都隨方向起伏，不是一個圓圈
+    const ridgeR = (th, x, y) => Math.max(13, RV + 2.4 * Math.sin(3 * th + 1.1) + 1.6 * Math.sin(5 * th + 0.3) + (U.fbm(x / 7, y / 7, SEED + 78) - 0.5) * 3);
+    const ridgeW = (th) => RING + 1.2 * Math.sin(4 * th + 2.0);
+    disc(VC2.x, VC2.y, RV + RING + 7, (x, y, i, d) => {
+      if (!land[i]) return;
+      const th = Math.atan2(y - VC2.y, x - VC2.x), r0 = ridgeR(th, x, y), r1 = r0 + ridgeW(th);
+      if (d < r0) { inValley[i] = 1; const k = t[i]; if (k !== T.SAND) t[i] = U.rand2(x, y, SEED + 74) < 0.05 && d > r0 - 3 ? T.TREE : U.rand2(x, y, SEED + 75) < 0.04 ? T.FLOWER : T.GRASS; return; }
+      if (d <= r1) {
+        if (segDist(x, y, pIn.x, pIn.y, pOut.x, pOut.y) <= 1.6) { t[i] = T.RUBBLE; passTiles.push(i); }
+        else t[i] = T.MOUNTAIN;
+      } else if (d <= r1 + 2 && t[i] !== T.STREAM && segDist(x, y, pIn.x, pIn.y, pOut.x, pOut.y) > 3 && U.rand2(x, y, SEED + 79) < 0.5) t[i] = U.rand2(x, y, SEED + 80) < 0.5 ? T.ROCK : T.GRAVEL;   // 山腳的碎石
+    });
+    // 谷外山口前清一小塊空地
+    disc(pOut.x, pOut.y, 3, (x, y, i) => { if (land[i] && t[i] !== T.RUBBLE && t[i] !== T.MOUNTAIN && t[i] !== T.STREAM) t[i] = T.GRASS; });
+    const passInfo = { tiles: passTiles, inner: { x: Math.round(pIn.x), y: Math.round(pIn.y) }, outer: { x: Math.round(pOut.x), y: Math.round(pOut.y) } };
+
+    // 棄屋四周的雜樹石頭清開一點，好走近
+    for (const id of ['ruinW', 'ruinN', 'ruinS']) { const b = BLDG_SPECS[id]; disc(b.x + b.w / 2, b.y + b.h / 2, 6, (x, y, i) => { const k = t[i]; if (k === T.TREE || k === T.FOREST || k === T.ROCK || k === T.MOUNTAIN || k === T.GRAVEL || k === T.BAMBOO) t[i] = U.rand2(x, y, SEED + 76) < 0.1 ? T.FLOWER : T.GRASS; }); }
+
     // ---------- 4. 村邊的林子、石灘、草地 ----------
     const notBuilt = (i) => t[i] !== T.STREAM && t[i] !== T.SPRING && land[i];
     { const a = AREA_POS.copse; disc(a.x, a.y, a.r, (x, y, i, d) => { if (!notBuilt(i)) return; const r = U.rand2(x, y, SEED + 71); const edge = d > a.r - 1.6;
@@ -936,9 +1113,19 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         t[I(x, y)] = D.BLDGS[id].planned ? T.PLOT : edge ? T.WALL : T.BODY;
       }
       if (!D.BLDGS[id].planned) t[I(dx, dy)] = T.DOOR;
-      t[I(b.front.x, b.front.y)] = T.DIRT;
+      if (D.BLDGS[id].ruin) {   // 棄屋：牆塌了幾處，只剩碎瓦
+        b.shards = [];
+        for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) {
+          const i = I(x, y), corner = (x === s.x || x === s.x + s.w - 1) && (y === s.y || y === s.y + s.h - 1);
+          if (t[i] === T.WALL && !corner && U.rand2(x, y, SEED + 77) < 0.42) { t[i] = T.SHARD; b.shards.push(i); }
+        }
+      }
+      t[I(b.front.x, b.front.y)] = D.BLDGS[id].ruin ? T.GRASS : T.DIRT;
       const f2 = I(b.front.x + ox, b.front.y + oy); if (TERR[t[f2]].walk || t[f2] === T.TREE) t[f2] = T.DIRT;
     }
+    const well2 = { x: VC2.x - 1, y: VC2.y - 1 };
+    disc(well2.x, well2.y, 2.2, (x, y, i) => { if (inValley[i] && TERR[t[i]].walk) t[i] = T.DIRT; });
+    t[I(well2.x, well2.y)] = T.WELL;
     const well = { x: VC.x, y: VC.y + 1 };
     disc(well.x, well.y, 2.6, (x, y, i) => { if (notBuilt(i)) t[i] = T.DIRT; });
     t[I(well.x, well.y)] = T.WELL;
@@ -1022,7 +1209,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     };
     const rootTile = { x: well.x, y: well.y + 2 };
     const anchors = [];
-    for (const id in bldgs) anchors.push(bldgs[id].front);
+    for (const id in bldgs) if (!D.BLDGS[id].ruin && !D.BLDGS[id].region) anchors.push(bldgs[id].front);
     anchors.push({ x: board.x, y: board.y + 1 }, { x: market.x, y: market.y });
     if (pier) anchors.push(pier.root);
     anchors.sort((a, b) => Math.hypot(a.x - rootTile.x, a.y - rootTile.y) - Math.hypot(b.x - rootTile.x, b.y - rootTile.y));
@@ -1043,7 +1230,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     };
     // 東岬：島最東邊的海岸
     let capeX = 0, capeY = 0;
-    for (let y = 100; y < 220; y++) for (let x = W - 1; x > capeX; x--) if (land[I(x, y)]) { if (x > capeX) { capeX = x; capeY = y; } break; }
+    for (let y = 150; y < 220; y++) for (let x = W - 1; x > capeX; x--) if (land[I(x, y)]) { if (x > capeX) { capeX = x; capeY = y; } break; }
     AREA_POS.cape.x = capeX - 4; AREA_POS.cape.y = capeY;
     const P = AREA_POS;
     trailTo(P.copse.x, P.copse.y, P.copse.r - 1);
@@ -1055,6 +1242,13 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     trailTo(P.eastwood.x, P.eastwood.y, P.eastwood.r - 3);
     trailTo(P.bamboo.x, P.bamboo.y, P.bamboo.r);
     trailTo(P.cape.x, P.cape.y, 8);
+    trailTo(passInfo.outer.x, passInfo.outer.y, 1.5);   // 到東北山口前
+    for (const id of ['ruinW', 'ruinN', 'ruinS']) { const f = bldgs[id].front; trailTo(f.x, f.y, 0.5); }
+    // 蘆灣村自己的小徑：從井邊連到各家門口與山口內側
+    { const root2 = { x: well2.x, y: well2.y + 2 }; t[I(root2.x, root2.y)] = T.PATH;
+      const a2 = ['ghead', 'hunter', 'weave'].map((id) => bldgs[id].front).concat([passInfo.inner]);
+      for (const a of a2) { const p = find(I(a.x, a.y), I(root2.x, root2.y), villageCost, { minCost: 0.6, diag: true }); if (!p) { problems.push('蘆灣小徑接不到 (' + a.x + ',' + a.y + ')'); continue; } lay([I(a.x, a.y)].concat(p), T.PATH); }
+      passInfo.root = root2; }
 
     // ---------- 9. 走得到哪裡（八方向、不穿牆角） ----------
     const walk = (i) => TERR[t[i]].walk;
@@ -1066,6 +1260,18 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
           if (reach[ni] || !walk(ni)) continue;
           if (dx && dy && (!walk(I(nx, cy)) || !walk(I(cx, ny)))) continue;
           reach[ni] = 1; q.push(ni); } } }
+    // 山谷裡另算一次（山口打通前，從村子走不到）
+    const reachV = new Uint8Array(N);
+    { const r2 = passInfo.root, s = I(r2.x, r2.y), q = [s]; reachV[s] = 1;
+      for (let h = 0; h < q.length; h++) { const c = q[h], cx = c % W, cy = (c / W) | 0;
+        for (let d = 0; d < 8; d++) { const dx = U.DX[d], dy = U.DY[d], nx = cx + dx, ny = cy + dy; if (!inb(nx, ny)) continue; const ni = I(nx, ny);
+          if (reachV[ni] || !walk(ni)) continue;
+          if (dx && dy && (!walk(I(nx, cy)) || !walk(I(cx, ny)))) continue;
+          reachV[ni] = 1; q.push(ni); } } }
+    let leak = 0; for (let i = 0; i < N; i++) if (reach[i] && reachV[i]) leak++;
+    if (leak) problems.push('山谷沒有圍好：從村子走得進蘆灣村（' + leak + ' 格）');
+    const reachMain = reach.slice();
+    for (let i = 0; i < N; i++) if (reachV[i]) reach[i] = 1;   // 下面放採集點、地點時兩邊都算
     const accessOf = (i) => { const out = []; const x = i % W, y = (i / W) | 0;
       for (let d = 0; d < 8; d++) { const nx = x + U.DX[d], ny = y + U.DY[d]; if (inb(nx, ny) && reach[I(nx, ny)]) out.push(I(nx, ny)); }
       return out; };
@@ -1073,7 +1279,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     // ---------- 10. 採集點 ----------
     const areas = {};
     for (const id in D.AREAS) {
-      const a = AREA_POS[id], far = Math.hypot(a.x - VC.x, a.y - VC.y) > FAR_R;
+      const a = AREA_POS[id], far = id !== 'lucove' && Math.hypot(a.x - VC.x, a.y - VC.y) > FAR_R;
       areas[id] = Object.assign({ id, x: a.x, y: a.y, r: a.r, far }, D.AREAS[id]);
     }
     const nodes = [], nodeAt = new Int16Array(N).fill(-1);
@@ -1083,9 +1289,10 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       disc(f.x, f.y, f.r * 1.5, (x, y, i) => { if (t[i] === T.FIELD) tiles.push(i); });
       fields[f.id] = tiles;
       if (!tiles.some((i) => reach[i])) problems.push('田 ' + f.id + ' 走不到');
-      addNode({ id: 'rice:' + f.id, kind: 'rice', area: null, x: f.x, y: f.y, tiles, far: false, field: f.id });
+      addNode({ id: 'rice:' + f.id, kind: 'rice', area: null, x: f.x, y: f.y, tiles, far: false, field: f.id, region: f.region });
     }
     addNode({ id: 'water:well', kind: 'water', area: null, x: well.x, y: well.y, tiles: [I(well.x, well.y)], far: false });
+    addNode({ id: 'water:well2', kind: 'water', area: null, x: well2.x, y: well2.y, tiles: [I(well2.x, well2.y)], far: false, region: 'lu' });
     const pick = (areaId, kind, count, ok, convert) => {
       const a = areas[areaId], cand = [];
       disc(a.x, a.y, a.r, (x, y, i) => { if (nodeAt[i] < 0 && ok(i) && (TERR[t[i]].walk ? reach[i] : accessOf(i).length)) cand.push(i); });
@@ -1119,6 +1326,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     pick('meadow', 'grass', 4, isT(T.GRASS, T.FLOWER), T.HERB);
     pick('cape', 'fish', 3, isT(T.SHALLOW));
     pick('westcreek', 'fish', 2, isT(T.STREAM));
+    pick('lucove', 'fish', 2, isT(T.SHALLOW));
+    for (const n of nodes) if (n.area === 'lucove') n.region = 'lu';
 
     // ---------- 11. 村民去的地點 ----------
     const spots = {};
@@ -1145,6 +1354,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     spots.herbField = nearest(AREA_POS.meadowNear.x, AREA_POS.meadowNear.y + 2, (i) => t[i] === T.GRASS, 6);
     spots.clayBank = nearest(AREA_POS.stony.x + 3, AREA_POS.stony.y, (i, x, y) => adjTo(T.STREAM)(i, x, y), 9);
     if (pier) { spots.pierEnd = pier.end; spots.pierRoot = pier.root; }
+    spots.marketP = nearest(market.x, market.y + 1, (i) => t[i] === T.DIRT || t[i] === T.PATH, 3);
+    // 蘆灣村
+    for (const id of ['ghead', 'hunter', 'weave']) spots['front:' + id] = bldgs[id].front;
+    spots.luWell = nearest(well2.x - 1, well2.y, (i) => reachV[i] && TERR[t[i]].walk && t[i] !== T.WELL, 3);
+    spots.luField = mid(fields.f5.filter((i) => reachV[i]), FIELDS[4]);
+    spots.luShore = nearest(AREA_POS.lucove.x, AREA_POS.lucove.y + 2, (i, x, y) => reachV[i] && (adjTo(T.SHALLOW)(i, x, y) || adjTo(T.DEEP)(i, x, y)), 10);
+    spots.luGate = nearest(passInfo.inner.x - Math.round(pu.x * 2), passInfo.inner.y - Math.round(pu.y * 2), (i) => reachV[i], 4);
+    spots.hunterYard = side(bldgs.hunter);
     // 村裡那座橋的兩頭（小舟家那條路上）
     { let bridge = null, bd = 1e9;
       for (let i = 0; i < N; i++) if (t[i] === T.BRIDGE) { const d = Math.hypot(i % W - bldgs.fish.front.x, ((i / W) | 0) - bldgs.fish.front.y); if (d < bd) { bd = d; bridge = i; } }
@@ -1164,11 +1381,36 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     }
     for (const n of nodes) if (!n.tiles.some((i) => reach[i] || accessOf(i).length)) problems.push('採集點 ' + n.id + ' 走不到');
     for (const id in bldgs) { const f = bldgs[id].front; if (!reach[I(f.x, f.y)]) problems.push('門前 ' + id + ' 走不到'); }
+    for (const id of ['ghead', 'hunter', 'weave']) { const f = bldgs[id].front; if (reachMain[I(f.x, f.y)]) problems.push('山口沒堵住：' + id); }
 
-    return { W, H, seed: SEED, ver: D.MAP_VER, t, land, elev, bldgs, nodes, nodeAt, areas, spots, vc: VC, well, board, market, pier, fields, streams, reach, problems, specs: BLDG_SPECS };
+    // ---------- 12. 野獸的棲地：各種獸愛待的格子（離村子遠、走得到、不在山谷裡） ----------
+    const near = (x, y, r, ks) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (inb(x + dx, y + dy) && ks.indexOf(t[I(x + dx, y + dy)]) >= 0) return true; } return false; };
+    const dd = (x, y, p) => Math.hypot(x - p.x, y - p.y);
+    const hab = { '兔': [], '鼠': [], '鹿': [], '羊': [], '牛': [], '豬': [], '狼': [] };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = I(x, y), k = t[i];
+      if (!reachMain[i] || inValley[i]) continue;
+      const fv = dd(x, y, VC); if (fv < 40) continue;
+      const grass = k === T.GRASS || k === T.FLOWER;
+      if (grass && (dd(x, y, AREA_POS.meadow) < 30 || U.rand2(x, y, SEED + 91) < 0.25)) hab['兔'].push(i);
+      if ((grass || k === T.GRAVEL) && near(x, y, 2, [T.ROCK])) hab['鼠'].push(i);
+      if (grass && fv > 45 && near(x, y, 2, [T.TREE, T.FOREST])) hab['鹿'].push(i);
+      if ((grass || k === T.GRAVEL) && (dd(x, y, AREA_POS.north) < 34 || near(x, y, 3, [T.MOUNTAIN]))) hab['羊'].push(i);
+      if (grass && fv > 45 && (dd(x, y, AREA_POS.meadow) < 26 || dd(x, y, { x: 222, y: 150 }) < 22)) hab['牛'].push(i);
+      if (grass && fv > 50 && near(x, y, 2, [T.BAMBOO, T.FOREST])) hab['豬'].push(i);
+      if (grass && fv > 60 && (dd(x, y, AREA_POS.west) < 32 || dd(x, y, AREA_POS.eastwood) < 22)) hab['狼'].push(i);
+    }
+    for (const k in hab) {
+      hab[k].sort((a, b) => U.hash2(a, 11, SEED) - U.hash2(b, 11, SEED));
+      hab[k] = hab[k].slice(0, 500);
+      if (hab[k].length < 20) problems.push(D.BEASTS[k].name + '的棲地太小（' + hab[k].length + ' 格）');
+    }
+
+    const valley = { x: VC2.x, y: VC2.y, r: RV, well: well2 };
+    return { W, H, seed: SEED, ver: D.MAP_VER, t, land, elev, bldgs, nodes, nodeAt, areas, spots, vc: VC, well, board, market, pier, fields, streams, reach, reachMain, reachV, inValley, problems, specs: BLDG_SPECS, pass: passInfo, valley, habitats: hab };
   }
 
-  root.WorldGen = { generate, VC, BLDG_SPECS };
+  root.WorldGen = { generate, VC, VC2, BLDG_SPECS };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -1212,6 +1454,10 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.uses = {};
       this.bonus = { rice: 0, fish: 0 };
       this.novaBuilt = false;
+      this.passOpen = false; this.wellFixed = false;
+      this.restored = new Set();   // 修好的棄屋
+      this.fert = {};              // 施過骨粉的田：節點 → 到第幾天為止
+      this.pass = gen.pass; this.valley = gen.valley; this.habitats = gen.habitats;
       this.changed = [];          // 地形改過的格子（給畫面更新淡彩與地圖）
       this.find = U.makePather(this.W, this.H);
       this.interiors = {};
@@ -1272,9 +1518,15 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
 
     // ---------- 採集點 ----------
     nodeOf(x, y) { if (!this.inb(x, y)) return null; const k = this.nodeAt[this.i(x, y)]; return k >= 0 ? this.nodes[k] : null; }
-    perOf(node) { return D.GATHER[node.kind].per + (this.bonus[node.kind] || 0); }
+    perOf(node, day) {
+      let n = D.GATHER[node.kind].per + (this.bonus[node.kind] || 0);
+      if (node.id === 'water:well' && this.wellFixed) n += 2;
+      if (node.kind === 'rice' && day !== undefined && this.fert[node.id] >= day) n += 1;
+      if (node.kind === 'rice' && this.raided && this.raided.node === node.id && this.raided.day === day) n = Math.max(0, n - 2);   // 被野豬拱了
+      return n;
+    }
     usedOf(node, day) { const u = this.uses[node.id]; return u && u.d === day ? u.n : 0; }
-    leftOf(node, day) { return Math.max(0, this.perOf(node) - this.usedOf(node, day)); }
+    leftOf(node, day) { return Math.max(0, this.perOf(node, day) - this.usedOf(node, day)); }
     use(node, day) { const u = this.uses[node.id]; if (u && u.d === day) u.n++; else this.uses[node.id] = { d: day, n: 1 }; }
 
     // ---------- 南街添屋：材料齊了，地基上立起一間屋 ----------
@@ -1289,6 +1541,26 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.novaBuilt = true;
       return true;
     }
+    // 開東北山口：坍石清掉，鋪成野徑
+    openPass() {
+      if (this.passOpen) return false;
+      // 中間鋪一道路，兩旁是撬開後的碎石
+      const a = this.pass.inner, b = this.pass.outer, vx = b.x - a.x, vy = b.y - a.y, L2 = vx * vx + vy * vy;
+      for (const i of this.pass.tiles) {
+        const x = i % this.W, y = (i / this.W) | 0, k = U.clamp(((x - a.x) * vx + (y - a.y) * vy) / L2, 0, 1), d = Math.hypot(x - a.x - vx * k, y - a.y - vy * k);
+        this.t[i] = d <= 0.75 ? T.TRAIL : T.GRAVEL; this.changed.push(i);
+      }
+      this.passOpen = true;
+      return true;
+    }
+    // 修好棄屋：塌掉的牆補回去
+    restoreRuin(id) {
+      if (this.restored.has(id) || !this.bldgs[id] || !this.bldgs[id].shards) return false;
+      for (const i of this.bldgs[id].shards) { this.t[i] = T.WALL; this.changed.push(i); }
+      this.restored.add(id);
+      return true;
+    }
+    inValley(x, y) { return this.inb(x, y) && !!this.gen.inValley[this.i(x, y)]; }
     bldgAtDoor(x, y) { return this.inb(x, y) ? this.doorAt.get(this.i(x, y)) || null : null; }
     isOpen(id) { return id !== 'nova' || this.novaBuilt; }
 
@@ -1306,11 +1578,16 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     toJSON() {
       const foot = [];
       for (let i = 0; i < this.N; i++) if (this.foot[i] >= 3 && this.t[i] !== T.TRAIL) foot.push(i, this.foot[i]);
-      return { uses: this.uses, foot, trails: [...this.trails], explored: U.rleEncode(this.explored), novaBuilt: this.novaBuilt };
+      return { uses: this.uses, foot, trails: [...this.trails], explored: U.rleEncode(this.explored), novaBuilt: this.novaBuilt,
+        passOpen: this.passOpen, wellFixed: this.wellFixed, restored: [...this.restored], fert: this.fert };
     }
     load(o, sameMap) {
       this.uses = (o && o.uses) || {};
       if (o && o.novaBuilt) this.buildNova();
+      if (o && o.passOpen) this.openPass();
+      if (o && o.wellFixed) this.wellFixed = true;
+      if (o && Array.isArray(o.restored)) for (const id of o.restored) this.restoreRuin(id);
+      if (o && o.fert) this.fert = o.fert;
       if (!o || !sameMap) return;   // 地圖改過：踩出的小徑與走過的地方作廢，其他照舊
       if (Array.isArray(o.foot)) for (let k = 0; k + 1 < o.foot.length; k += 2) { const i = o.foot[k]; if (i >= 0 && i < this.N) this.foot[i] = o.foot[k + 1]; }
       if (Array.isArray(o.trails)) for (const i of o.trails) { if (this.t[i] === T.GRASS || this.t[i] === T.FLOWER) { this.t[i] = T.TRAIL; this.trails.add(i); } }
@@ -1337,12 +1614,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.x = 0; this.y = 0; this.px = 0; this.py = 0;   // 現在站的格子、上一格（畫面內插用）
       this.path = []; this.prog = 0;
       this.inside = null;    // 在哪間屋裡
+      this.away = false;     // 不在島上（過路貨郎不來的日子）
       this.destKey = ''; this.dest = null; this.block = null;
       this.fidgetT = 0; this.home = def.home;
       this.arriveDay = -1;   // 搬來那天：先走到新屋
       this.bob = k * 1.7;
     }
     get moving() { return this.path.length > 0; }
+    get here() { return this.active && !this.away; }
     // 畫面上的位置（格子座標，含走到一半）
     get rx() { if (!this.path.length) return this.x; const n = this.path[0], L = (n.x !== this.x && n.y !== this.y) ? SQ2 : 1; return this.x + (n.x - this.x) * Math.min(1, this.prog / L); }
     get ry() { if (!this.path.length) return this.y; const n = this.path[0], L = (n.x !== this.x && n.y !== this.y) ? SQ2 : 1; return this.y + (n.y - this.y) * Math.min(1, this.prog / L); }
@@ -1356,6 +1635,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.stuck = 0;          // 找不到路、只好直接過去的次數（測試要是零）
       this.cornerCuts = 0;     // 斜穿牆角的次數（測試要是零）
       this.steps = 0; this.roadSteps = 0;   // 走了幾步、其中幾步在路上（看村民是不是走小徑）
+      this.visitDay = () => true;           // 過路的人哪幾天來（由 game 設定）
     }
     // 某天的作息：每段開始時間各錯開 -10 到 +14 分鐘（固定，同一天同一人每次一樣）
     blocksFor(v, day) {
@@ -1375,6 +1655,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     // 把去處解成：{inside: 屋} 或 {x, y}
     resolve(v, b, day, min) {
       const S = this.world.spots, d = b.dest;
+      if (d === 'away' || (v.def.visitor && !this.visitDay(day))) return { away: true, key: 'away' };
       if (d === 'arrive') return { inside: 'nova', key: 'in:nova' };
       if (d === 'in') return { inside: v.home, key: 'in:' + v.home };
       if (typeof d === 'string' && d.indexOf('in:') === 0) { const id = d.slice(3); return this.world.isOpen(id) ? { inside: id, key: d } : { inside: v.home, key: 'in:' + v.home }; }
@@ -1393,6 +1674,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     place(v, day, min) {
       const b = this.blockAt(v, day, min), dest = this.resolve(v, b, day, min);
       v.block = b; v.dest = dest; v.destKey = dest.key; v.path = []; v.prog = 0; v.fidgetT = 0;
+      v.away = !!dest.away;
+      if (dest.away) { const e = this.world.spots.pierEnd; v.inside = null; v.x = v.px = e.x; v.y = v.py = e.y; return; }
       if (dest.inside) { const f = this.world.bldgs[dest.inside].front; v.inside = dest.inside; v.x = v.px = f.x; v.y = v.py = f.y; }
       else { v.inside = null; v.x = v.px = dest.x; v.y = v.py = dest.y; }
     }
@@ -1410,11 +1693,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       v.block = b;
       if (dest.key !== v.destKey) {
         v.destKey = dest.key; v.dest = dest; v.fidgetT = 0;
+        if (dest.away) { v.away = true; v.path = []; v.inside = null; return; }   // 搭船走了
+        if (v.away) { const e = W.spots.pierEnd; v.away = false; v.x = v.px = e.x; v.y = v.py = e.y; v.path = []; }   // 下船
+
         if (v.inside && dest.inside === v.inside) { v.path = []; return; }
         if (v.inside) { const f = W.bldgs[v.inside].front; v.inside = null; v.x = v.px = f.x; v.y = v.py = f.y; }   // 出門
         this.route(v, dest.inside ? W.bldgs[dest.inside].front : dest);
       }
-      if (v.inside) return;
+      if (v.inside || v.away) return;
       // 走路
       if (v.path.length) {
         v.prog += D.NPC_SPEED * dtMin;
@@ -1454,6 +1740,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     // 此刻在做什麼（給對話框與頭上的小字）
     doing(v) {
       if (!v.active) return '';
+      if (v.away) return '不在島上';
       if (v.inside) return v.block ? v.block.act : '在屋裡';
       if (v.path.length && v.dest) {
         if (v.dest.inside) return v.dest.inside === v.home ? '正往家裡走' : '正往' + D.BLDGS[v.dest.inside].name + '去';
@@ -1470,13 +1757,157 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
 
 </script>
 <script>
+// beasts.js —— 野獸：住在村外的棲地，照脾氣行動。兔與土撥鼠見人就跑；鹿羊牛被打才還手；野豬野狼少見，靠近就撲上來。
+// 野獸用真實秒數行動（打獵是即時的）；睡覺、歇息快轉時牠們原地不動，天亮時補回數量。
+(function (root) {
+  'use strict';
+  const U = root.U, D = root.D, T = D.T;
+  const VILLAGE_R = 34;          // 村子這一圈野獸不進來（拱田的野豬例外）
+  const LEASH = 26;              // 離自己的窩太遠就回頭
+  const SAFE_SPAWN = 18;         // 不在人眼前憑空冒出來
+
+  class Beasts {
+    constructor(world) { this.world = world; this.list = []; this.seq = 1; this.kills = 0; this.bites = 0; }
+    get vc() { return this.world.gen.vc; }
+    // 野獸能站的格子
+    canStand(b, x, y) {
+      const w = this.world;
+      if (!w.walk(x, y) || w.inValley(x, y)) return false;
+      const k = w.at(x, y);
+      if (k === T.BRIDGE || k === T.PIER) return false;
+      if (b && b.raid) return true;
+      if (k === T.FIELD) return false;
+      return Math.hypot(x - this.vc.x, y - this.vc.y) >= VILLAGE_R;
+    }
+    canStep(b, x, y, dx, dy) {
+      if (!this.canStand(b, x + dx, y + dy)) return false;
+      if (dx && dy && (!this.world.walk(x + dx, y) || !this.world.walk(x, y + dy))) return false;
+      return true;
+    }
+    spawn(type, x, y, extra) {
+      const d = D.BEASTS[type];
+      const b = Object.assign({ id: this.seq++, type, def: d, x, y, px: x, py: y, next: null, prog: 0, hp: d.hp, home: { x, y }, state: 'idle', wait: Math.random() * 3,
+        provoked: 0, atk: 0.8, hitT: 0, dead: 0, raid: null, bob: Math.random() * 6 }, extra || {});
+      this.list.push(b);
+      return b;
+    }
+    count(type) { return this.list.filter((b) => b.type === type && !b.dead && !b.raid).length; }
+    // 補足各種野獸的數量（開局、讀檔、天亮；入夜多放兩匹狼）
+    populate(player, night) {
+      const hab = this.world.habitats, W = this.world.W;
+      for (const type in D.BEASTS) {
+        const cap = D.BEASTS[type].n + (type === '狼' && night ? 2 : 0), list = hab[type] || [];
+        let tries = 0;
+        while (this.count(type) < cap && tries++ < 200 && list.length) {
+          const i = list[Math.floor(Math.random() * list.length)], x = i % W, y = (i / W) | 0;
+          if (player && Math.hypot(x - player.x, y - player.y) < SAFE_SPAWN) continue;
+          if (!this.canStand(null, x, y)) continue;
+          this.spawn(type, x, y);
+        }
+      }
+    }
+    // 天亮：夜裡多出來的狼回山裡去（離人遠的才收）
+    dawn(player) {
+      let wolves = this.list.filter((b) => b.type === '狼' && !b.dead);
+      for (const b of wolves) {
+        if (wolves.length <= D.BEASTS['狼'].n) break;
+        if (!player || Math.hypot(b.x - player.x, b.y - player.y) > 30) { b.dead = -1; wolves = wolves.filter((o) => o !== b); }
+      }
+      this.list = this.list.filter((b) => b.dead !== -1);
+    }
+    rx(b) { if (!b.next) return b.x; const L = b.next.x !== b.x && b.next.y !== b.y ? Math.SQRT2 : 1; return b.x + (b.next.x - b.x) * Math.min(1, b.prog / L); }
+    ry(b) { if (!b.next) return b.y; const L = b.next.x !== b.x && b.next.y !== b.y ? Math.SQRT2 : 1; return b.y + (b.next.y - b.y) * Math.min(1, b.prog / L); }
+    near(px, py, r) { return this.list.filter((b) => !b.dead && Math.hypot(this.rx(b) - px, this.ry(b) - py) <= r); }
+    // 每一幀：決定往哪走、要不要咬
+    update(dt, g) {
+      const p = g.player, out = g.scene === 'out', night = g.min >= 1140 || g.min < 330;
+      for (const b of this.list) {
+        if (b.dead) { b.dead += dt; continue; }
+        b.hitT = Math.max(0, b.hitT - dt); b.atk = Math.max(0, b.atk - dt); b.provoked = Math.max(0, b.provoked - dt);
+        const d = out ? Math.hypot(b.x - p.x, b.y - p.y) : 1e9, def = b.def;
+        let mode = 'wander';
+        if (b.raid) mode = b.fleeing ? 'leave' : (d < def.aggro || b.provoked > 0 ? 'chase' : 'raid');
+        else if (def.temper === 'timid') mode = d < 4.5 ? 'flee' : 'wander';
+        else if (def.temper === 'defend') mode = b.provoked > 0 && d < 14 ? 'chase' : (d < 3 && b.type !== '牛' ? 'flee' : 'wander');
+        else { const ag = night && def.aggroNight ? def.aggroNight : def.aggro; mode = (b.provoked > 0 && d < 16) || d < ag ? 'chase' : 'wander'; }
+        if (mode === 'chase' && Math.hypot(b.x - b.home.x, b.y - b.home.y) > LEASH && b.provoked <= 0) mode = 'home';
+        b.state = mode;
+        // 咬人
+        if (mode === 'chase' && U.cheb(b.x, b.y, p.x, p.y) <= 1 && def.dmg > 0 && !b.next) {
+          if (b.atk <= 0) { b.atk = 1.5; this.bites++; g.hurt(def.dmg, b); }
+          continue;
+        }
+        // 走路
+        if (!b.next) {
+          b.wait -= dt;
+          let dir = null;
+          if (mode === 'chase') dir = this.toward(b, p.x, p.y, 1);
+          else if (mode === 'flee') dir = this.toward(b, p.x, p.y, -1);
+          else if (mode === 'home' || mode === 'leave') dir = this.toward(b, b.home.x, b.home.y, 1);
+          else if (mode === 'raid') { const f = b.raidAt; if (U.cheb(b.x, b.y, f.x, f.y) > 0) dir = this.toward(b, f.x, f.y, 1); else if (b.wait <= 0) { b.wait = 2 + Math.random() * 3; dir = this.randomStep(b, f, 2); } }
+          else if (b.wait <= 0) { b.wait = 1.5 + Math.random() * 4; dir = this.randomStep(b, b.home, 9); }
+          if (mode === 'leave' && Math.hypot(b.x - this.vc.x, b.y - this.vc.y) > VILLAGE_R + 4) { b.dead = 1; continue; }   // 逃出村子就回山裡了
+          if (dir) { b.next = { x: b.x + dir[0], y: b.y + dir[1] }; b.prog = 0; }
+        }
+        if (b.next) {
+          const fast = mode === 'chase' || mode === 'flee' || mode === 'leave';
+          b.prog += def.spd * (fast ? 1 : 0.45) * dt;
+          const L = b.next.x !== b.x && b.next.y !== b.y ? Math.SQRT2 : 1;
+          if (b.prog >= L) {
+            if (this.canStep(b, b.x, b.y, b.next.x - b.x, b.next.y - b.y)) { b.px = b.x; b.py = b.y; b.x = b.next.x; b.y = b.next.y; }
+            b.next = null; b.prog = 0;
+          }
+        }
+      }
+      this.list = this.list.filter((b) => !(b.dead > 0.6));
+    }
+    // 往（或背著）目標走一格：八個方向裡挑最近（最遠）的那一格
+    toward(b, tx, ty, sign) {
+      let best = null, bs = Infinity;
+      for (let k = 0; k < 8; k++) {
+        const dx = U.DX[k], dy = U.DY[k];
+        if (!this.canStep(b, b.x, b.y, dx, dy)) continue;
+        const s = sign * Math.hypot(b.x + dx - tx, b.y + dy - ty);
+        if (s < bs) { bs = s; best = [dx, dy]; }
+      }
+      if (sign > 0 && best && Math.hypot(b.x + best[0] - tx, b.y + best[1] - ty) >= Math.hypot(b.x - tx, b.y - ty) && U.cheb(b.x, b.y, tx, ty) <= 1) return null;
+      return best;
+    }
+    randomStep(b, c, r) {
+      for (let t = 0; t < 6; t++) {
+        const k = Math.floor(Math.random() * 8), dx = U.DX[k], dy = U.DY[k];
+        if (Math.hypot(b.x + dx - c.x, b.y + dy - c.y) > r) continue;
+        if (this.canStep(b, b.x, b.y, dx, dy)) return [dx, dy];
+      }
+      return null;
+    }
+    // 野豬拱田：天亮前從村外跑進一片田
+    raid(field, day) {
+      const W = this.world.W, vc = this.vc;
+      const mid = field.tiles[Math.floor(field.tiles.length / 2)], fx = mid % W, fy = (mid / W) | 0;
+      const ang = Math.atan2(fy - vc.y, fx - vc.x);
+      let sx = Math.round(fx + Math.cos(ang) * 14), sy = Math.round(fy + Math.sin(ang) * 14);
+      const s = this.world.nearestWalk(sx, sy);
+      const b = this.spawn('豬', s.x, s.y, { raid: field.id, raidAt: { x: fx, y: fy }, raidDay: day });
+      b.home = { x: s.x, y: s.y };
+      return b;
+    }
+    raider() { return this.list.find((b) => b.raid && !b.dead) || null; }
+  }
+
+  root.Beasts = Beasts;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 // render.js —— 水墨畫面：宣紙、淡彩、滲墨的字、曲曲的小徑、晨昏夜雨；屋內；小地圖與全島圖
 (function (root) {
   'use strict';
   const U = root.U, D = root.D, K = D.T, TERR = D.TERR;   // K：地形代號（T 留給格子大小）
   const FONT = '"LXGW WenKai TC", "BiauKai", "DFKai-SB", "標楷體", "Kaiti TC", "STKaiti", "KaiTi", "Noto Serif TC", "Noto Serif CJK TC", "PingFang TC", "Microsoft JhengHei", serif';
   const INK = '#1c1a17', INK2 = '#51473b', RED = '#b4392a', PAPER = '#efe5cf';
-  const BODY_INK = { home: '#7a4a2a', ahe: '#5a5a2a', tea: '#3f6a40', herb: '#2f6450', wood: '#6a4425', inn: '#3e4b6e', fish: '#2c5866', nova: '#8a4a2a' };
+  const BODY_INK = { home: '#7a4a2a', ahe: '#5a5a2a', tea: '#3f6a40', herb: '#2f6450', wood: '#6a4425', inn: '#3e4b6e', fish: '#2c5866', nova: '#8a4a2a',
+    ruinW: '#7a6a5a', ruinN: '#7a6a5a', ruinS: '#7a6a5a', ghead: '#5a4a2a', hunter: '#2f4a3a', weave: '#7a3a5a' };
   // 全島圖的顏色
   const MAPC = {
     DEEP: [128, 160, 160], SHALLOW: [160, 188, 182], SAND: [232, 216, 172], GRASS: [226, 220, 186], DIRT: [216, 196, 156], PATH: [190, 154, 104], TRAIL: [204, 176, 128],
@@ -1653,6 +2084,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
           else if (left) { alpha = 1; scale *= 1.06; if (kk !== K.HERB) color = shade(color, -0.18); }
           else alpha = Math.min(alpha, 0.4);
         }
+        if ((kk === K.WALL || kk === K.DOOR) && g.ruinAt && g.ruinAt(i)) { alpha *= 0.5; color = '#6a5a4a'; }
         if (kk === K.DOOR) this.halo(ox + x * T + T / 2, oy + y * T + T / 2, T * 0.7, 0.7);
         this.drawGlyph(ch, color, ox + x * T + T / 2 + dx, oy + y * T + T / 2 + dy, T * scale, rot, alpha);
       }
@@ -1663,7 +2095,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       // 村民
       const near = [];
       for (const v of g.npcs.list) {
-        if (!v.active || v.inside) continue;
+        if (!v.here || v.inside) continue;
         const rx = v.rx, ry = v.ry;
         if (rx < x0 - 1 || rx > x1 + 1 || ry < y0 - 1 || ry > y1 + 1) continue;
         const px = ox + rx * T + T / 2, py = oy + ry * T + T / 2;
@@ -1675,6 +2107,23 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         this.drawGlyph(v.ch, v.def.ink, px, py + bob, T * 0.92, rot, 1);
         near.push({ v, px, py, d: Math.hypot(rx - p.rx, ry - p.ry) });
       }
+      // 野獸
+      const B = g.beasts, night = g.isNight();
+      for (const b of B.list) {
+        const rx = B.rx(b), ry = B.ry(b);
+        if (rx < x0 - 1 || rx > x1 + 1 || ry < y0 - 1 || ry > y1 + 1) continue;
+        const px = ox + rx * T + T / 2, py = oy + ry * T + T / 2, d = b.def;
+        const fade = b.dead ? Math.max(0, 1 - b.dead / 0.6) : 1;
+        const moving = !!b.next, wob = moving ? Math.sin(now * 12 + b.bob) * 0.1 : Math.sin(now * 2 + b.bob) * 0.03;
+        const angry = b.state === 'chase';
+        if (angry) { ctx.fillStyle = 'rgba(180,57,42,' + (0.13 * fade) + ')'; ctx.beginPath(); ctx.arc(px, py, T * 0.62, 0, 7); ctx.fill(); }
+        else this.halo(px, py, T * 0.6, 0.6 * fade);
+        ctx.fillStyle = 'rgba(30,20,10,' + 0.12 * fade + ')'; ctx.beginPath(); ctx.ellipse(px, py + T * 0.38, T * 0.26, T * 0.08, 0, 0, 7); ctx.fill();
+        const ink = b.hitT > 0 ? RED : d.ink;
+        this.drawGlyph(b.type, ink, px + (b.hitT > 0 ? Math.sin(now * 60) * 2 : 0), py - (moving ? Math.abs(Math.sin(now * 12 + b.bob)) * 2 : 0), T * d.size, wob, fade * (b.dead ? 0.8 : 1));
+        if (b.hp < d.hp && !b.dead) { const w = T * 0.7, k = Math.max(0, b.hp / d.hp); ctx.fillStyle = 'rgba(28,26,23,0.25)'; ctx.fillRect(px - w / 2, py - T * 0.66, w, 3); ctx.fillStyle = RED; ctx.fillRect(px - w / 2, py - T * 0.66, w * k, 3); }
+        if (angry && !b.dead) this.drawGlyph('怒', RED, px + T * 0.42, py - T * 0.5, T * 0.34, 0, 0.9);
+      }
       // 玩家：朱砂「人」
       {
         const px = ox + p.rx * T + T / 2, py = oy + p.ry * T + T / 2;
@@ -1683,6 +2132,12 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         ctx.fillStyle = 'rgba(30,20,10,0.16)'; ctx.beginPath(); ctx.ellipse(px, py + T * 0.44, T * 0.3, T * 0.1, 0, 0, 7); ctx.fill();
         this.drawGlyph('人', RED, px, py - (p.moving ? Math.abs(Math.sin(now * 14)) * 2 : 0), T * 0.98, rot, 1);
         if (g.action) { const pr = Math.min(1, g.action.t / g.action.dur); ctx.strokeStyle = RED; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(px, py, T * 0.62, -Math.PI / 2, -Math.PI / 2 + pr * Math.PI * 2); ctx.stroke(); }
+        if (g.player.atkT > 0.25) { const a = (g.player.atkT - 0.25) / 0.2, fx = g.player.fx, fy = g.player.fy; ctx.strokeStyle = 'rgba(28,26,23,' + a * 0.6 + ')'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(px + fx * T * 0.5, py + fy * T * 0.5, T * 0.42, Math.atan2(fy, fx) - 1, Math.atan2(fy, fx) + 1); ctx.stroke(); }
+      }
+      // 打到、被咬：飄起來的字
+      for (const f of g.fx) {
+        const px = ox + f.x * T + T / 2, py = oy + f.y * T + T / 2 - T * 0.6 - f.t * T * 0.9;
+        ctx.globalAlpha = Math.max(0, 1 - f.t / 0.9); this.label(f.text, px, py, Math.round(T * 0.46), f.color, 'bold'); ctx.globalAlpha = 1;
       }
       // 名字與請求：近的才寫
       for (const n of near) {
@@ -1742,9 +2197,9 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         if (b.x + b.w < x0 || b.x > x1 + 1 || b.y + b.h < y0 || b.y > y1 + 1) continue;
         const cx = ox + (b.x + b.w / 2) * T, cy = oy + (b.y + b.h / 2) * T, info = D.BLDGS[id];
         if (id === 'nova' && !world.novaBuilt) { this.drawPlot(g, b, ox, oy, T); continue; }
-        const size = Math.min(b.w - 2, b.h - 2) * T * 0.98;
-        this.drawGlyph(info.body, BODY_INK[id] || INK, cx, cy + T * 0.04, Math.max(size, T * 1.1), 0, 0.82);
-        this.label(id === 'nova' ? '陶娘家' : info.label, cx, oy + b.y * T - T * 0.34, Math.round(T * 0.4), BODY_INK[id] || INK2);
+        const size = Math.min(b.w - 2, b.h - 2) * T * 0.98, ruined = info.ruin && !(g.projects[id] && g.projects[id].done);
+        this.drawGlyph(info.body, BODY_INK[id] || INK, cx, cy + T * 0.04, Math.max(size, T * 1.1), ruined ? 0.12 : 0, ruined ? 0.35 : 0.82);
+        this.label(id === 'nova' ? '陶娘家' : info.ruin ? (ruined ? '棄屋' : '歇腳屋') : info.label, cx, oy + b.y * T - T * 0.34, Math.round(T * 0.4), BODY_INK[id] || INK2);
         // 幫過忙之後看得見的變化
         const f = b.front, side = { x: f.x + b.out.y * 1.5, y: f.y + b.out.x * 1.5 };
         if ((id === 'tea' && g.flags.teaCheap) || (id === 'herb' && g.flags.clinicCheap)) {
@@ -1758,8 +2213,10 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       }
       // 集：地上寫一個淡淡的大字
       const m = world.market; this.drawGlyph('集', '#8a6a4a', ox + (m.x + 0.5) * T, oy + (m.y + 0.5) * T, T * 2.2, 0, 0.18);
-      // 渡口
+      // 渡口、山口、蘆灣村
       if (world.pier) { const e = world.pier.end; this.label('渡口', ox + (e.x + 0.5) * T, oy + (e.y + 0.5) * T + T * 0.85, Math.round(T * 0.36), '#7a5532'); }
+      { const pt = world.pass.tiles, i = pt[pt.length >> 1], qx = i % world.W, qy = (i / world.W) | 0; this.label(world.passOpen ? '東北山口' : '東北山口（坍）', ox + (qx + 0.5) * T, oy + (qy + 0.5) * T - T * 1.1, Math.round(T * 0.38), '#4a3f36', 'bold'); }
+      { const v = world.valley; if (Math.abs(v.x - (x0 + x1) / 2) < 40 && Math.abs(v.y - (y0 + y1) / 2) < 40) this.label('蘆灣村', ox + (v.x + 0.5) * T, oy + (v.y - 4.5) * T, Math.round(T * 0.5), '#5a4a2a', 'bold'); }
     }
     drawPlot(g, b, ox, oy, T) {
       const ctx = this.ctx, x = ox + b.x * T, y = oy + b.y * T, w = b.w * T, h = b.h * T;
@@ -1841,8 +2298,11 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         const c = it.rows[y][x], px = ox + x * TI + TI / 2, py = oy + y * TI + TI / 2, r = U.hash2(x, y, 5);
         if (c === '#') this.drawGlyph((r & 7) === 0 ? '磚' : '牆', '#4a3a2c', px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.1, 0.9);
         else if (c === 'D') { this.halo(px, py, TI * 0.7, 0.8); this.drawGlyph('門', '#8f2c20', px, py, TI * 0.9, 0, 1); }
-        else if (D.FURN[c]) { const f = D.FURN[c]; this.drawGlyph(f.ch, f.ink, px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.08, 1); }
+        else if (c === 'Z' && g.projects[g.scene] && g.projects[g.scene].done) continue;   // 修好的屋，塵掃掉了
+        else if (D.FURN[c]) { const f = D.FURN[c]; this.drawGlyph(f.ch, f.ink, px, py, TI * 0.84, ((r & 255) / 255 - 0.5) * 0.08, c === 'Z' ? 0.6 : 1); }
       }
+      // 棄屋：一層灰
+      if (D.BLDGS[g.scene].ruin && !(g.projects[g.scene] && g.projects[g.scene].done)) { ctx.fillStyle = 'rgba(120,108,90,0.16)'; ctx.fillRect(ox, oy, it.w * TI, it.h * TI); }
       // 夜裡點著燈
       if (darkness(g.min) > 0.05) { const gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * 0.6); gr.addColorStop(0, 'rgba(240,180,80,0.10)'); gr.addColorStop(1, 'rgba(20,20,40,0.28)'); ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h); }
       for (const o of g.occupants(g.scene)) {
@@ -1856,7 +2316,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const p = g.player, px = ox + p.rx * TI + TI / 2, py = oy + p.ry * TI + TI / 2;
       this.halo(px, py, TI * 0.75, 0.9);
       this.drawGlyph('人', RED, px, py - (p.moving ? Math.abs(Math.sin(now * 14)) * 2 : 0), TI * 0.96, p.moving ? Math.sin(now * 14) * 0.1 : 0, 1);
-      this.label(D.BLDGS[g.scene].name, w / 2, oy - TI * 0.45, Math.round(Math.max(18, TI * 0.5)), INK);
+      this.label(g.bldgName(g.scene), w / 2, oy - TI * 0.45, Math.round(Math.max(18, TI * 0.5)), INK);
       if (g.walkTarget) { const a = g.walkTarget; ctx.save(); ctx.strokeStyle = 'rgba(180,57,42,0.6)'; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(ox + a.x * TI + TI / 2, oy + a.y * TI + TI / 2, TI * 0.4, 0, 7); ctx.stroke(); ctx.restore(); }
     }
 
@@ -1868,7 +2328,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       m.fillStyle = PAPER; m.fillRect(0, 0, S, S);
       m.drawImage(this.mapc, cx - R / 2, cy - R / 2, R, R, 0, 0, S, S);
       const k = S / R, tx = (x) => (x - (cx - R / 2) + 0.5) * k, ty = (y) => (y - (cy - R / 2) + 0.5) * k;
-      for (const v of g.npcs.list) { if (!v.active || v.inside) continue; if (Math.abs(v.x - cx) > R / 2 || Math.abs(v.y - cy) > R / 2) continue; m.fillStyle = v.def.ink; m.beginPath(); m.arc(tx(v.rx), ty(v.ry), 2.6, 0, 7); m.fill(); }
+      for (const v of g.npcs.list) { if (!v.here || v.inside) continue; if (Math.abs(v.x - cx) > R / 2 || Math.abs(v.y - cy) > R / 2) continue; m.fillStyle = v.def.ink; m.beginPath(); m.arc(tx(v.rx), ty(v.ry), 2.6, 0, 7); m.fill(); }
       m.fillStyle = RED; m.beginPath(); m.arc(tx(cx), ty(cy), 4, 0, 7); m.fill();
       m.strokeStyle = '#f7efe0'; m.lineWidth = 1.5; m.stroke();
     }
@@ -1897,12 +2357,20 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       }
       for (const id in world.bldgs) {
         if (id === 'nova' && !world.novaBuilt) continue;
-        const b = world.bldgs[id], [x, y] = P(b.x + b.w / 2 - 0.5, b.y - 1.5);
+        const b = world.bldgs[id], [x, y] = P(b.x + b.w / 2 - 0.5, b.y - 1.5), info = D.BLDGS[id];
         if (!world.explored[b.y * W + b.x]) continue;
-        if (S > 420) text(id === 'nova' ? '陶娘家' : D.BLDGS[id].label, x, y, Math.max(10, Math.round(S / 66)), BODY_INK[id] || INK);
+        if (S > 420 || info.ruin) text(id === 'nova' ? '陶娘家' : info.ruin ? (g.projects[id].done ? '歇腳屋' : '棄屋') : info.label, x, y, Math.max(10, Math.round(S / 66)), BODY_INK[id] || INK);
       }
+      // 蘆灣村：走過或聽雲客說起
+      { const v = world.valley, [x, y] = P(v.x, v.y), seen = world.explored[v.y * W + v.x];
+        if (seen || (g.flags.tips && g.flags.tips.luwan)) {
+          if (!seen) { m.save(); m.setLineDash([4, 4]); m.strokeStyle = 'rgba(180,57,42,0.7)'; m.lineWidth = 1.2; m.beginPath(); m.arc(x, y, v.r * k, 0, 7); m.stroke(); m.restore(); }
+          text('蘆灣村', x, y - v.r * k - 8, Math.max(12, Math.round(S / 46)), '#5a4a2a');
+        }
+        const o = world.pass.outer;
+        if (world.explored[o.y * W + o.x]) { const [qx, qy] = P(o.x, o.y); text(world.passOpen ? '山口' : '山口（坍）', qx, qy + 10, Math.max(10, Math.round(S / 66)), '#4a3f36'); } }
       for (const v of g.npcs.list) {
-        if (!v.active || v.inside || !world.explored[v.y * W + v.x]) continue;
+        if (!v.here || v.inside || !world.explored[v.y * W + v.x]) continue;
         const [x, y] = P(v.rx, v.ry); m.fillStyle = v.def.ink; m.beginPath(); m.arc(x, y, Math.max(2.5, k * 1.4), 0, 7); m.fill();
       }
       const pp = g.scene === 'out' ? { x: g.player.rx, y: g.player.ry } : world.bldgs[g.scene].front, [px, py] = P(pp.x, pp.y);
@@ -1942,7 +2410,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
 
 </script>
 <script>
-// game.js —— 主迴圈、輸入、玩家、互動（說話、採集、進屋、灶床茶桌、集、井、榜）、幫忙與回報、共同建設、存檔、介面
+// game.js —— 主迴圈、輸入、玩家、互動（說話、採集、進屋、灶床茶桌、集、井、榜）、幫忙與回報、共同建設、
+// 野獸與打獵、過路貨郎、棄屋、魄力與村長、蘆灣村、存檔、介面
 (function (root) {
   'use strict';
   const U = root.U, D = root.D, T = D.T, TERR = D.TERR;
@@ -1954,19 +2423,25 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   const periodOf = (min) => { let s = PERIODS[0][1]; for (const [m, n] of PERIODS) if (min >= m) s = n; return s; };
   const hhmm = (min) => U.pad2(Math.floor(min / 60) % 24) + ':' + U.pad2(Math.floor(min % 60));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const TIP_ORDER = ['north', 'meadow', 'bamboo', 'west', 'eastwood', 'cape', 'westcreek'];
+  const TIP_ORDER = ['north', 'meadow', 'luwan', 'bamboo', 'west', 'eastwood', 'cape', 'westcreek'];
   const MARKET_OPEN = 420, MARKET_CLOSE = 1110;
+  const VILLAGE_PROJECTS = ['nova', 'well', 'pass'];
+  const RUINS = ['ruinW', 'ruinN', 'ruinS'];
+  const wRank = (w) => D.WEAPON_ORDER.indexOf(w);
+  const matText = (need) => Object.entries(need).map(([k, n]) => k + n).join('、');
 
   // 別人家裡的家具：看一眼的說明
   const FURN_TEXT = {
     home: { C: '櫃子裡收著幾件舊衣裳，和一本記帳的小冊子。', T: '桌上一盞油燈、一隻粗瓷碗。' },
-    farm: { B: '阿禾的床，被子疊得方方正正。', S: '阿禾家的灶，鍋裡還溫著一點粥。不是你家的，別動。', A: '竹簍裡裝著穀種。', T: '桌上擺著明天要帶去田裡的飯糰。', F: '水缸。' },
+    farm: { B: '床，被子疊得方方正正。', S: '別人家的灶，鍋裡還溫著一點粥。不是你家的，別動。', A: '竹簍裡裝著穀種。', T: '桌上擺著明天要帶去田裡的飯糰。', F: '水缸。' },
     tea: { K: '爐上的水咕嘟咕嘟響。', F: '大水缸，桂婆一天要挑好幾趟水。', U: '竹凳，坐上去會吱一聲。' },
     herb: { T: '桌上攤著幾張藥方。', A: '簍裡曬乾的草藥，聞起來有點苦。' },
     wood: { W: '一堆刨好的木料，有松香味。', J: '工作案，上頭放著鑿子和墨斗。' },
     inn: { T: '客人吃飯的桌子。', F: '水缸。' },
     fishhome: { B: '小舟的床，枕邊放著一捲麻繩。', S: '小舟家的灶，有股魚香。', X: '掛在牆上的漁網，有幾處補過。', T: '桌上有半碗冷飯。', F: '水缸。' },
-    pottery: { B: '陶娘的床。', P: '剛捏好的陶坯，還沒燒。', G: '一座小窯，窯口還是冷的。（陶作還沒做進來。）', T: '桌上擺著一隻歪歪的碗。', S: '陶娘家的灶。' }
+    pottery: { B: '陶娘的床。', P: '剛捏好的陶坯，還沒燒。', G: '一座小窯，窯口還是冷的。（陶作還沒做進來。）', T: '桌上擺著一隻歪歪的碗。', S: '陶娘家的灶。' },
+    hunter: { B: '石虎的床，鋪著一張狼皮。', V: '牆上繃著幾張還沒硝好的皮。', S: '灶上吊著一塊燻肉。', T: '桌上擺著磨了一半的骨箭頭。' },
+    weave: { L: '一架織機，梭子還卡在經線裡。', B: '阿線的床，被面是自己織的。', T: '桌上疊著幾匹布。' }
   };
 
   class Game {
@@ -1975,10 +2450,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.world = new root.World(this.gen);
       this.npcs = new root.Villagers(this.world);
       this.npcs.onSettled = (v) => this.onTaoSettled(v);
+      this.npcs.visitDay = (d) => this.visitDay(d);
+      this.beasts = new root.Beasts(this.world);
+      this.beastsOn = true;
       this.r = new root.Renderer($('world'), $('minimap'), this.world);
       this.keys = new Set();
       this.running = false; this.paused = false; this.panel = null; this.mapOpen = false;
       this.timeScale = 1; this.saveT = 0; this.hudT = 0; this.camSnap = true;
+      this.fx = []; this.hurtT = 0;
       this.reset();
       this.bindInput();
       this.last = performance.now();
@@ -1987,18 +2466,21 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     reset() {
       const hf = this.world.bldgs.home.front;
       this.day = 1; this.min = D.START_MIN; this.scene = 'out';
-      this.player = { x: hf.x, y: hf.y, px: hf.x, py: hf.y, fx: 0, fy: 1, path: [], prog: 0, full: 72, sta: 90, joy: 60,
-        inv: { '米': 1 }, coins: 12, renown: 0, courage: 0, wellT: -999, restT: -999 };
+      this.player = { x: hf.x, y: hf.y, px: hf.x, py: hf.y, fx: 0, fy: 1, path: [], prog: 0, hp: 100, full: 72, sta: 90, joy: 60,
+        inv: { '米': 1 }, coins: 12, renown: 0, courage: 0, mp: 0, weapon: '拳', armor: false, atkT: 0, wellT: -999, restT: -999 };
       const p = this.player;
       Object.defineProperty(p, 'rx', { get: () => this.posOf().x, configurable: true });
       Object.defineProperty(p, 'ry', { get: () => this.posOf().y, configurable: true });
       Object.defineProperty(p, 'moving', { get: () => p.path.length > 0, configurable: true });
       this.rel = {}; for (const d of D.NPCS) this.rel[d.id] = { met: false, fam: 0, chatDay: 0, needDay: 0, helped: false, houseSaid: false, helps: 0 };
-      this.project = { '木': 0, '石': 0, '草': 0, done: false };
-      this.flags = { teaCheap: false, clinicCheap: false, tips: {}, farFirst: {}, taoDue: 0, taoJoined: false, hungry: 0, warned: 0 };
+      this.projects = {};
+      for (const id in D.PROJECTS) this.projects[id] = { '木': 0, '石': 0, '草': 0, done: false, started: id === 'nova' || !!D.PROJECTS[id].ruin };
+      this.flags = { teaCheap: false, clinicCheap: false, tips: {}, farFirst: {}, taoDue: 0, taoJoined: false, hungry: 0, warned: 0,
+        title: 'villager', route: false, routeDay: 0, luwan: false, looted: {}, raidDay: -9, raidCheck: 0, electDay: 0, electAsk: 0, kills: {} };
       this.journal = [];
-      this.action = null; this.walkTarget = null; this.pending = null;
+      this.action = null; this.walkTarget = null; this.pending = null; this.fx = []; this.hurtT = 0;
     }
+    get project() { return this.projects.nova; }   // 舊名字：南街添屋
     posOf() {
       const p = this.player;
       if (!p.path.length) return { x: p.x, y: p.y };
@@ -2006,19 +2488,32 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k };
     }
     get abs() { return this.day * 1440 + this.min; }
+    get isHead() { return this.flags.title === 'head'; }
+    titleName() { const t = D.TITLES.find((x) => x.id === this.flags.title); return t ? t.name : '村民'; }
     helped(id) { return !!(this.rel[id] && this.rel[id].helped); }
     inv(n) { return this.player.inv[n] | 0; }
     addItem(n, k) { const v = this.player.inv; v[n] = Math.max(0, (v[n] | 0) + k); }
+    isNight() { return this.min >= 1140 || this.min < 330; }
 
     // ---------- 開始、讀檔、存檔 ----------
+    freshWorld() {
+      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.beasts = new root.Beasts(this.world);
+    }
+    // 棄屋的格子（畫面上沒修好的牆畫淡一點）
+    ruinAt(i) {
+      if (!this.ruinTiles) { this.ruinTiles = new Map(); for (const id of RUINS) { const b = this.world.bldgs[id]; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.ruinTiles.set(this.world.i(x, y), id); } }
+      const id = this.ruinTiles.get(i); return !!id && !this.projects[id].done;
+    }
     newGame() {
       this.reset();
-      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.freshWorld();
       const vc = this.gen.vc;
       this.world.explore(vc.x, vc.y, 40);
       this.world.explore(this.player.x, this.player.y, D.EXPLORE_R);
-      this.npcs.list.forEach((v) => { v.active = !v.def.late; v.arriveDay = -1; });
+      this.npcs.list.forEach((v) => { v.active = !v.def.late; v.arriveDay = -1; v.away = false; });
       this.npcs.placeAll(this.day, this.min);
+      if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.applyBonus();
       this.r.refreshMap(true); this.r.camInit = false;
       this.log('第一日。你住在村南的小屋，門前的小徑彎彎曲曲通到井邊。');
@@ -2030,9 +2525,10 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     serialize() {
       const p = this.player;
       return {
-        v: 1, mapVer: D.MAP_VER, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
-        player: { x: p.x, y: p.y, fx: p.fx, fy: p.fy, full: p.full, sta: p.sta, joy: p.joy, inv: p.inv, coins: p.coins, renown: p.renown, courage: p.courage, wellT: p.wellT, restT: p.restT },
-        rel: this.rel, project: this.project, flags: this.flags, journal: this.journal.slice(-80),
+        v: 2, mapVer: D.MAP_VER, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
+        player: { x: p.x, y: p.y, fx: p.fx, fy: p.fy, hp: p.hp, full: p.full, sta: p.sta, joy: p.joy, inv: p.inv, coins: p.coins, renown: p.renown, courage: p.courage,
+          mp: p.mp, weapon: p.weapon, armor: p.armor, wellT: p.wellT, restT: p.restT },
+        rel: this.rel, projects: this.projects, project: this.projects.nova, flags: this.flags, journal: this.journal.slice(-80),
         world: this.world.toJSON(), npcs: this.npcs.toJSON()
       };
     }
@@ -2043,25 +2539,37 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     static readSave() { try { const s = localStorage.getItem(D.SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
     load(s) {
       this.reset();
-      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.freshWorld();
       const same = s.mapVer === D.MAP_VER;
       this.world.load(s.world || {}, same);
       this.day = Math.max(1, s.day | 0); this.min = U.clamp(+s.min || D.START_MIN, 0, 1439.9);
       const p = this.player, sp = s.player || {};
-      for (const k of ['full', 'sta', 'joy']) if (typeof sp[k] === 'number') p[k] = U.clamp(sp[k], 0, 100);
-      for (const k of ['coins', 'renown', 'courage']) if (typeof sp[k] === 'number') p[k] = Math.max(0, sp[k] | 0);
+      for (const k of ['hp', 'full', 'sta', 'joy']) if (typeof sp[k] === 'number') p[k] = U.clamp(sp[k], 0, 100);
+      if (p.hp <= 0) p.hp = 30;
+      for (const k of ['coins', 'renown', 'courage', 'mp']) if (typeof sp[k] === 'number') p[k] = Math.max(0, sp[k] | 0);
       if (typeof sp.wellT === 'number') p.wellT = sp.wellT; if (typeof sp.restT === 'number') p.restT = sp.restT;
+      if (D.WEAPONS[sp.weapon]) p.weapon = sp.weapon; p.armor = !!sp.armor;
       p.inv = {}; if (sp.inv) for (const k of D.ITEMS) if (sp.inv[k] > 0) p.inv[k] = sp.inv[k] | 0;   // 不認得的東西不帶，認得的一件不少
       p.fx = sp.fx | 0; p.fy = sp.fy | 0 || 1;
       if (s.rel) for (const id in this.rel) if (s.rel[id]) Object.assign(this.rel[id], s.rel[id]);
-      if (s.project) for (const k of ['木', '石', '草']) this.project[k] = Math.max(0, s.project[k] | 0);
-      this.project.done = !!(s.project && s.project.done) || this.world.novaBuilt;
-      if (this.project.done && !this.world.novaBuilt) this.world.buildNova();
+      // 共同建設：舊存檔只有南街添屋（project）
+      const sps = s.projects || (s.project ? { nova: s.project } : {});
+      for (const id in this.projects) {
+        const o = sps[id]; if (!o) continue;
+        for (const m of D.MATS) this.projects[id][m] = Math.max(0, o[m] | 0);
+        this.projects[id].done = !!o.done; if (o.started) this.projects[id].started = true;
+      }
+      if (this.world.novaBuilt) this.projects.nova.done = true;
+      if (this.projects.nova.done && !this.world.novaBuilt) this.world.buildNova();
+      if (this.projects.pass.done) this.world.openPass();
+      if (this.projects.well.done) this.world.wellFixed = true;
+      for (const id of RUINS) if (this.projects[id].done) this.world.restoreRuin(id);
       if (s.flags) Object.assign(this.flags, s.flags);
-      this.flags.tips = this.flags.tips || {}; this.flags.farFirst = this.flags.farFirst || {};
+      for (const k of ['tips', 'farFirst', 'looted', 'kills']) this.flags[k] = this.flags[k] || {};
+      if (!this.flags.title) this.flags.title = 'villager';
       this.journal = Array.isArray(s.journal) ? s.journal.slice(-80) : [];
       this.npcs.load(s.npcs);
-      if (this.flags.taoJoined || (this.project.done && !this.flags.taoDue)) this.npcs.by.tao.active = true;
+      if (this.flags.taoJoined || (this.projects.nova.done && !this.flags.taoDue)) this.npcs.by.tao.active = true;
       // 人放回去：屋不在了、站在牆裡海裡，都挪到走得到的地方
       this.scene = s.scene || 'out';
       if (this.scene !== 'out' && (!this.world.bldgs[this.scene] || !this.world.isOpen(this.scene))) this.scene = 'out';
@@ -2078,6 +2586,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       if (this.scene === 'out') this.world.explore(x, y, D.EXPLORE_R);
       this.applyBonus();
       this.npcs.placeAll(this.day, this.min);
+      if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.r.refreshMap(true); this.r.camInit = false;
       this.start();
     }
@@ -2099,19 +2608,29 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const gm = dt * D.MIN_PER_SEC;
       this.tickTime(gm);
       this.movePlayer(dt);
+      const p = this.player;
+      p.atkT = Math.max(0, p.atkT - dt); this.hurtT = Math.max(0, this.hurtT - dt);
+      if (this.beastsOn) this.beasts.update(dt, this);
+      if (this.keys.has('KeyE') && this.scene === 'out' && p.atkT <= 0 && !this.panel) { const b = this.beastNear(); if (b) this.attack(b); }   // 按住 E 連著打
+      for (const f of this.fx) f.t += dt;
+      this.fx = this.fx.filter((f) => f.t < 0.9);
       if (this.action) {
         this.action.t += dt;
         if (this.action.t >= this.action.dur) { const a = this.action; this.action = null; this.finishGather(a.node); }
       }
     }
-    // 時間往前走 gm 遊戲分鐘：村民、數值、換日、夜深
+    // 時間往前走 gm 遊戲分鐘：村民、數值、換日、夜深、野豬、陶娘的船
     tickTime(gm) {
+      const before = this.min;
       this.min += gm;
       if (this.min >= 1440) { this.min -= 1440; this.day++; this.onNewDay(); }
       this.npcs.update(gm, this.day, this.min);
       this.drift(gm);
       if (this.flags.taoDue && this.abs >= this.flags.taoDue) { this.flags.taoDue = 0; this.npcs.arrive(this.npcs.by.tao, this.day); this.toast('渡口靠了一艘小船，陶娘提著包袱上岸了。'); }
       const tao = this.npcs.by.tao; if (tao.active && !this.flags.taoJoined && tao.inside === 'nova') this.onTaoSettled();
+      if (this.flags.raidCheck !== this.day && this.min >= 300 && this.min < 600) this.maybeRaid();
+      if (this.min >= 600 && before < 600) this.raidTimeout();
+      if (this.min >= 1140 && before < 1140 && this.beastsOn) this.beasts.populate(this.player, true);   // 入夜：狼多了
       if (this.min >= 90 && this.min < 300 && !this.sleeping) this.collapse();
     }
     passTime(minutes) {   // 歇息、喝茶、煮飯：一分鐘一分鐘快轉
@@ -2121,18 +2640,20 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const p = this.player, night = this.min >= 1320 || this.min < 300;
       p.full -= 0.065 * gm;
       if (p.full <= 0) { p.full = 0; p.sta -= 0.05 * gm; }
+      if (p.full > 40) p.hp += 0.03 * gm;   // 吃飽了，傷慢慢好
       let dj = 0;
       if (p.full < 20 || p.sta < 15) dj -= 0.03;
       if (night && this.scene === 'out') dj -= 0.03;
       if (p.full > 60 && p.sta > 40 && !night) dj += 0.008;
       p.joy += dj * gm;
-      p.full = U.clamp(p.full, 0, 100); p.sta = U.clamp(p.sta, 0, 100); p.joy = U.clamp(p.joy, 0, 100);
+      p.hp = U.clamp(p.hp, 0, 100); p.full = U.clamp(p.full, 0, 100); p.sta = U.clamp(p.sta, 0, 100); p.joy = U.clamp(p.joy, 0, 100);
       if (p.full < 25 && this.flags.hungry !== this.day) { this.flags.hungry = this.day; this.toast('肚子有點餓了。回家用灶煮飯，或到集上買點吃的。', 5000); }
       if (this.min >= 1320 && this.flags.warned !== this.day && this.scene === 'out') { this.flags.warned = this.day; this.toast('夜深了，該回家睡了。', 4000); }
     }
     onNewDay() {
       const rain = this.raining(true);
-      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。'));
+      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。') + (this.visitDay(this.day) ? '今天貨郎老范的船會來。' : ''));
+      if (this.beastsOn) { this.beasts.dawn(this.player); this.beasts.populate(this.player, false); }
     }
     // 熬過半夜：迷迷糊糊走回家睡到早上
     collapse() {
@@ -2154,6 +2675,11 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       if (r > 0.22) return false;
       const from = 300 + (U.hash2(this.day, 12, 2026) % 600), len = 240 + (U.hash2(this.day, 13, 2026) % 600);
       return forLog ? true : this.min >= from && this.min < from + len;
+    }
+    // 過路貨郎哪幾天來：商路開之前每五天一回（第二天起），開了之後每三天
+    visitDay(day) {
+      if (this.flags.route) return day > this.flags.routeDay && (day - this.flags.routeDay) % 3 === 0;
+      return day >= 2 && (day - 2) % 5 === 0;
     }
 
     // ---------- 玩家移動 ----------
@@ -2199,13 +2725,22 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     }
     onTile() {
       const p = this.player;
-      if (this.scene === 'out') { this.world.stepOn(p.x, p.y); this.world.explore(p.x, p.y, D.EXPLORE_R); return false; }
+      if (this.scene === 'out') {
+        this.world.stepOn(p.x, p.y); this.world.explore(p.x, p.y, D.EXPLORE_R);
+        if (!this.flags.luwan && this.world.inValley(p.x, p.y)) this.discoverLuwan();
+        return false;
+      }
       if (this.interior().cell(p.x, p.y) === 'D') { this.exitBuilding(); return true; }
       return false;
     }
     cancelMove() { const p = this.player; p.path = p.path.length ? [p.path[0]] : []; this.pending = null; this.walkTarget = null; }
 
     // ---------- 互動 ----------
+    beastNear() {
+      const p = this.player; let best = null, bd = 9;
+      for (const b of this.beasts.list) { if (b.dead) continue; const d = Math.hypot(this.beasts.rx(b) - p.x, this.beasts.ry(b) - p.y); if (U.cheb(b.x, b.y, p.x, p.y) <= 1 && d < bd) { bd = d; best = b; } }
+      return best;
+    }
     // 附近能做的事（面對的那一格優先）
     candidates() {
       const p = this.player, out = [], seen = new Set();
@@ -2214,20 +2749,27 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const dist = (x, y) => (x === fx && y === fy ? 0 : 1);
       if (this.scene === 'out') {
         const W = this.world;
+        const b = this.beastNear();
+        if (b) add({ type: 'beast', id: 'b' + b.id, b, label: '打' + b.def.name + '（' + p.weapon + '）', pri: -1 });
         for (const v of this.npcs.list) {
-          if (!v.active || v.inside) continue;
+          if (!v.here || v.inside) continue;
           if (U.cheb(v.x, v.y, p.x, p.y) <= 1 || Math.hypot(v.rx - p.x, v.ry - p.y) < 1.6) add({ type: 'npc', id: v.id, v, label: '和' + v.name + '說話', pri: 0 });
         }
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const x = p.x + dx, y = p.y + dy, k = W.at(x, y), pri = dist(x, y);
-          const b = W.bldgAtDoor(x, y);
-          if (b && (dx || dy) && W.isOpen(b)) add({ type: 'door', id: b, label: '進' + (b === 'nova' ? '陶娘家' : D.BLDGS[b].name), pri: pri + 0.5 });
+          const bd = W.bldgAtDoor(x, y);
+          if (bd && (dx || dy) && W.isOpen(bd)) {
+            add({ type: 'door', id: bd, label: '進' + this.bldgName(bd), pri: pri + 0.5 });
+            if (D.BLDGS[bd].ruin && !this.projects[bd].done) add({ type: 'project', id: bd, label: '修繕棄屋（' + matText(D.PROJECTS[bd].need) + '）', pri: pri + 0.6 });
+          }
           const n = W.nodeOf(x, y);
           if (n && n.kind !== 'water') add({ type: 'gather', id: n.id, node: n, label: D.GATHER[n.kind].verb + '（今天還能 ' + W.leftOf(n, this.day) + ' 回）', pri: pri + 1 });
-          if (k === T.WELL) add({ type: 'well', id: 'well', label: '到井邊', pri: pri + 1 });
+          if (n && n.kind === 'rice' && this.inv('骨粉') > 0 && !((this.world.fert[n.id] || 0) > this.day)) add({ type: 'fert', id: n.id, node: n, label: '給這片田撒骨粉（今明兩天多收一回）', pri: pri + 1.2 });
+          if (k === T.WELL) add({ type: 'well', id: 'well', node: n, label: '到井邊', pri: pri + 1 });
           if (k === T.BOARD) add({ type: 'board', id: 'board', label: '看榜', pri: pri + 1 });
-          if (k === T.PLOT) add({ type: 'board', id: 'board', label: '看南街的工地', pri: pri + 1 });
+          if (k === T.PLOT) add({ type: 'project', id: 'nova', label: '看南街的工地', pri: pri + 1 });
           if (k === T.STALL) add({ type: 'market', id: 'market', label: '逛集', pri: pri + 1 });
+          if (k === T.RUBBLE) add({ type: 'rubble', id: 'rubble', label: '看崩下來的山石', pri: pri + 1 });
         }
       } else {
         const it = this.interior();
@@ -2238,17 +2780,20 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       out.sort((a, b) => a.pri - b.pri);
       return out;
     }
+    bldgName(id) { return id === 'nova' ? '陶娘家' : (D.BLDGS[id].ruin && this.projects[id] && this.projects[id].done) ? D.BLDGS[id].name.replace('棄屋', '歇腳屋') : D.BLDGS[id].name; }
     furnLabel(code) {
       const it = D.BLDGS[this.scene].interior, ch = D.FURN[code].ch;
-      if (it === 'home' && code === 'B') return '上床歇息'; if (it === 'home' && code === 'S') return '用灶煮飯';
+      if (it === 'home' && code === 'B') return '上床歇息'; if (it === 'home' && code === 'S') return '用灶煮飯'; if (it === 'home' && code === 'Q') return '用臼研骨粉';
       if (it === 'tea' && code === 'Y') return '坐下喝茶'; if (it === 'herb' && code === 'H') return '請青嵐看看'; if (it === 'herb' && code === 'R') return '在榻上躺一會兒';
       if (it === 'inn' && code === 'B') return '住店歇腳';
+      if (it === 'ruin' && code === 'O') return '翻翻舊箱子'; if (it === 'ruin' && code === 'B') return this.projects[this.scene].done ? '上床歇腳' : '看看塌了的床';
       return '看看' + ch;
     }
     pressE() {
       if (!this.running || this.paused) return;
       if (this.panel) { if (this.panel.chooser) this.panel.spec.buttons[0].act(); return; }
       if (this.action) return;
+      if (this.scene === 'out') { const b = this.beastNear(); if (b) return this.attack(b); }   // 野獸在身邊：先打
       const c = this.candidates();
       if (!c.length) { this.toast(this.scene === 'out' ? '附近沒有能做的事。走近村民、門、林子或井再按 E。' : '附近沒有東西。走到門口就能出去。'); return; }
       if (c.length === 1) return this.act(c[0]);
@@ -2262,9 +2807,13 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         case 'npc': return this.openTalk(c.v);
         case 'door': return this.enter(c.id);
         case 'gather': return this.startGather(c.node);
-        case 'well': return this.openWell();
-        case 'board': return this.openProject();
+        case 'fert': return this.fertilize(c.node);
+        case 'well': return this.openWell(c.node);
+        case 'board': return this.openBoard();
+        case 'project': return this.openProject(c.id);
         case 'market': return this.openMarket();
+        case 'rubble': return this.openRubble();
+        case 'beast': return this.attack(c.b);
         case 'exit': return this.exitBuilding();
         case 'furn': return this.openFurn(c.f);
       }
@@ -2277,23 +2826,24 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       if (this.scene === 'out') {
         const W = this.world;
         let target = null;
-        for (const v of this.npcs.list) if (v.active && !v.inside && Math.hypot(v.rx - fx, v.ry - fy) < 0.75) target = { type: 'npc', v, id: v.id };
+        for (const b of this.beasts.list) if (!b.dead && Math.hypot(this.beasts.rx(b) - fx, this.beasts.ry(b) - fy) < 0.75) target = { type: 'beast', b };
+        for (const v of this.npcs.list) if (v.here && !v.inside && Math.hypot(v.rx - fx, v.ry - fy) < 0.75) target = { type: 'npc', v, id: v.id };
         if (!target) {
           const k = W.at(tx, ty), b = W.bldgAtDoor(tx, ty), n = W.nodeOf(tx, ty);
           if (b && W.isOpen(b)) target = { type: 'door', id: b };
-          else if (n && n.kind === 'water') target = { type: 'well' };
+          else if (n && n.kind === 'water') target = { type: 'well', node: n };
           else if (n) target = { type: 'gather', node: n, id: n.id };
-          else if (k === T.WELL) target = { type: 'well' };
-          else if (k === T.BOARD || k === T.PLOT) target = { type: 'board' };
+          else if (k === T.BOARD) target = { type: 'board' };
+          else if (k === T.PLOT) target = { type: 'project', id: 'nova' };
           else if (k === T.STALL) target = { type: 'market' };
+          else if (k === T.RUBBLE) target = { type: 'rubble' };
         }
         if (target) {
-          const tgt = target.v ? { x: target.v.x, y: target.v.y } : target.node && TERR[W.at(target.node.x, target.node.y)].walk ? null : { x: tx, y: ty };
-          let path;
-          if (!tgt) path = W.pathPlayer(p.x, p.y, tx, ty);
-          else path = W.pathNextTo(p.x, p.y, tgt.x, tgt.y);
+          if (target.type === 'beast' && U.cheb(target.b.x, target.b.y, p.x, p.y) <= 1) return this.attack(target.b);
+          const tgt = target.v ? { x: target.v.x, y: target.v.y } : target.b ? { x: target.b.x, y: target.b.y } : target.node && TERR[W.at(target.node.x, target.node.y)].walk ? null : { x: tx, y: ty };
+          const path = tgt ? W.pathNextTo(p.x, p.y, tgt.x, tgt.y) : W.pathPlayer(p.x, p.y, tx, ty);
           if (!path) { this.toast('那裡走不過去。'); return; }
-          this.walk(path, target, target.v ? 0 : 0);
+          this.walk(path, target);
           return;
         }
         if (!W.walk(tx, ty)) { this.toast(D.isWater(W.at(tx, ty)) ? '那是水，過不去。找找看橋。' : '那裡走不過去。'); return; }
@@ -2316,10 +2866,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const keep = p.path.length ? [p.path[0]] : [];
       // 正走到一半：先把這一步走完，再接新的路（新路從那一格起算）
       if (keep.length) {
-        const from = keep[0];
-        let np;
-        if (this.scene === 'out') { const last = path.length ? path[path.length - 1] : { x: p.x, y: p.y }; np = this.world.pathPlayer(from.x, from.y, last.x, last.y) || []; }
-        else { const last = path.length ? path[path.length - 1] : { x: p.x, y: p.y }; np = this.interiorPathFrom(from.x, from.y, last.x, last.y, false) || []; }
+        const from = keep[0], last = path.length ? path[path.length - 1] : { x: p.x, y: p.y };
+        const np = this.scene === 'out' ? (this.world.pathPlayer(from.x, from.y, last.x, last.y) || []) : (this.interiorPathFrom(from.x, from.y, last.x, last.y, false) || []);
         p.path = keep.concat(np);
       } else p.path = path.slice();
       this.pending = target; this.walkTarget = p.path.length ? p.path[p.path.length - 1] : null;
@@ -2327,12 +2875,15 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     }
     arrive(t) {
       const p = this.player;
-      if (t.type === 'npc') {
-        const v = t.v, near = this.scene === 'out' ? (!v.inside && U.cheb(v.x, v.y, p.x, p.y) <= 1) : this.occupants(this.scene).some((o) => o.v === v && U.cheb(o.x, o.y, p.x, p.y) <= 1);
-        if (near) return this.openTalk(v);
+      if (t.type === 'npc' || t.type === 'beast') {
+        const v = t.v, b = t.b;
+        const near = b ? (!b.dead && U.cheb(b.x, b.y, p.x, p.y) <= 1)
+          : this.scene === 'out' ? (v.here && !v.inside && U.cheb(v.x, v.y, p.x, p.y) <= 1) : this.occupants(this.scene).some((o) => o.v === v && U.cheb(o.x, o.y, p.x, p.y) <= 1);
+        if (near) return b ? this.attack(b) : this.openTalk(v);
         t.tries = (t.tries || 0) + 1;
-        if (t.tries < 4 && this.scene === 'out' && !v.inside) { const path = this.world.pathNextTo(p.x, p.y, v.x, v.y); if (path) return this.walk(path, t); }
-        return this.toast(v.name + '走遠了。');
+        const tx = b ? b.x : v.x, ty = b ? b.y : v.y;
+        if (t.tries < 4 && this.scene === 'out' && (b ? !b.dead : (v.here && !v.inside))) { const path = this.world.pathNextTo(p.x, p.y, tx, ty); if (path) return this.walk(path, t); }
+        return this.toast(b ? b.def.name + '跑遠了。' : v.name + '走遠了。');
       }
       this.act(t);
     }
@@ -2362,8 +2913,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       if (!this.world.isOpen(id)) return;
       this.enterScene(id, false);
       const occ = this.occupants(id);
-      const who = occ.length ? occ.map((o) => o.v.name).join('、') + '在屋裡。' : '屋裡沒人。';
-      if (id !== 'home') this.toast((id === 'nova' ? '陶娘家' : D.BLDGS[id].name) + '。' + who, 2600);
+      const who = D.BLDGS[id].ruin ? (this.projects[id].done ? '修好的小屋，能歇腳。' : '屋裡積滿了塵，沒人住很久了。') : occ.length ? occ.map((o) => o.v.name).join('、') + '在屋裡。' : '屋裡沒人。';
+      if (id !== 'home') this.toast(this.bldgName(id) + '。' + who, 2600);
     }
     enterScene(id, toBed) {
       const p = this.player, it = this.world.interiors[D.BLDGS[id].interior];
@@ -2382,14 +2933,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     }
     // 屋裡有誰、坐在哪：主人坐自己的位子，客人依序坐
     occupants(id) {
-      const it = this.world.interiors[D.BLDGS[id].interior], list = this.npcs.list.filter((v) => v.active && v.inside === id);
+      const it = this.world.interiors[D.BLDGS[id].interior], list = this.npcs.list.filter((v) => v.here && v.inside === id);
       list.sort((a, b) => (a.home === id ? -1 : 0) - (b.home === id ? -1 : 0) || a.k - b.k);
       return list.map((v, k) => { const s = it.seats[k % it.seats.length]; return { v, x: s.x, y: s.y }; });
     }
     litHouses() {
       const out = new Set();
       if (this.min < 1050 && this.min > 330) return out;
-      for (const v of this.npcs.list) if (v.active && v.inside && !(v.block && v.block.talk === 'sleep')) out.add(v.inside);
+      for (const v of this.npcs.list) if (v.here && v.inside && !(v.block && v.block.talk === 'sleep')) out.add(v.inside);
       if (this.min >= 1050 && this.min < 1290) out.add('tea');
       return out;
     }
@@ -2397,7 +2948,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     // ---------- 採集 ----------
     startGather(node) {
       const p = this.player, g = D.GATHER[node.kind], left = this.world.leftOf(node, this.day);
-      if (!left) return this.toast(g.empty, 3200);
+      if (!left) return this.toast(node.kind === 'rice' && this.world.raided && this.world.raided.node === node.id ? '田被野豬拱壞了，今天收不了多少。' : g.empty, 3200);
       if (p.sta < g.sta) return this.toast('力氣不夠了（' + g.verb + '要 ' + g.sta + ' 點力）。回家歇歇、喝口井水，或到茶肆坐坐。', 4200);
       this.cancelMove(); p.path = [];
       this.action = { node, t: 0, dur: g.secs };
@@ -2419,45 +2970,171 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       }
       this.toast(msg, 2600);
     }
+    fertilize(node) {
+      if (this.inv('骨粉') < 1) return;
+      this.addItem('骨粉', -1);
+      this.world.fert[node.id] = this.day + 1;
+      this.toast('骨粉撒進田裡了。這片田今明兩天多收一回米。', 3000);
+    }
+
+    // ---------- 打獵 ----------
+    attack(b) {
+      const p = this.player;
+      if (!b || b.dead || p.atkT > 0) return;
+      p.atkT = 0.45;
+      const dmg = D.WEAPONS[p.weapon] || 2;
+      b.hp -= dmg; b.hitT = 0.3; b.provoked = 14;
+      p.fx = Math.sign(b.x - p.x); p.fy = Math.sign(b.y - p.y);
+      this.fx.push({ x: b.x, y: b.y, text: '−' + dmg, color: '#1c1a17', t: 0 });
+      if (b.raid && !b.fleeing) this.driveRaider(b);
+      if (b.hp <= 0) this.kill(b);
+    }
+    kill(b) {
+      b.dead = 0.0001; this.beasts.kills++;
+      const got = [];
+      for (const [k, n] of Object.entries(b.def.loot)) { this.addItem(k, n); got.push(k + ' ×' + n); }
+      const first = !this.flags.kills[b.type]; this.flags.kills[b.type] = (this.flags.kills[b.type] | 0) + 1;
+      if (first && b.def.dmg >= 9) this.log('頭一回獵到' + b.def.name + '。');
+      this.toast('獵到一隻' + b.def.name + '：' + got.join('、'), 2800);
+    }
+    hurt(dmg, b) {
+      const p = this.player;
+      const d = Math.round(dmg * (p.armor ? D.ARMOR_CUT : 1));
+      p.hp = Math.max(0, p.hp - d); this.hurtT = 0.45;
+      this.fx.push({ x: p.x, y: p.y, text: '−' + d, color: '#b4392a', t: 0 });
+      if (this.action) this.action = null;
+      if (!this.lastBite || performance.now() - this.lastBite > 4000) { this.lastBite = performance.now(); this.toast(b.def.name + '撲上來咬了你一口！（命 −' + d + '）快打牠，或拔腿跑。', 2600); }
+      if (p.hp <= 0) this.faint(b);
+    }
+    // 命用完：昏倒，醒來在自家床上
+    faint(b) {
+      const p = this.player;
+      this.closePanel(); this.closeMap(); this.cancelMove(); p.path = []; this.action = null;
+      this.sleeping = true; this.passTime(180); this.sleeping = false;
+      if (this.min >= 1320 || this.min < 360) { if (this.min >= 360) { this.min = 1440; this.day++; this.onNewDay(); } this.min = 420; }
+      this.enterScene('home', true);
+      p.hp = 35; p.sta = Math.max(p.sta, 40); p.joy = Math.max(0, p.joy - 10);
+      for (const o of this.beasts.list) o.provoked = 0;
+      this.npcs.placeAll(this.day, this.min);
+      this.log('被' + b.def.name + '咬傷，昏了過去。醒來時躺在自家床上，聽說是青嵐路過，把你揹了回來。');
+      this.toast('你昏倒了，醒來已經在家裡。命 35。去草堂讓青嵐看看，或吃點熱的。', 5500);
+      this.save();
+    }
+    // 野豬拱田：清早有時候會來；十點前趕跑牠，田就保住了
+    maybeRaid() {
+      this.flags.raidCheck = this.day;
+      if (!this.beastsOn || this.day < 3 || this.day - this.flags.raidDay < 4 || U.rand2(this.day, 31, 7) > 0.55) return;
+      const fields = this.world.nodes.filter((n) => n.kind === 'rice' && !n.region);
+      const f = fields[U.hash2(this.day, 32, 7) % fields.length];
+      this.flags.raidDay = this.day;
+      this.beasts.raid(f, this.day);
+      this.world.raided = { node: f.id, day: this.day };
+      this.log('天還沒亮，一頭野豬闖進了村西的田。');
+      this.toast('有野豬闖進了村西的田！十點前把牠趕走，田就保得住。', 6000);
+    }
+    driveRaider(b) {
+      b.fleeing = true; b.provoked = 0;
+      if (this.world.raided && this.world.raided.node === b.raid) this.world.raided = null;
+      this.player.renown++; this.rel.ahe.fam++;
+      this.gainMP(D.MP.raid, '把拱田的野豬趕出了村子');
+    }
+    raidTimeout() {
+      const b = this.beasts.raider();
+      if (!b || b.fleeing) return;
+      b.dead = 1;
+      this.log('阿禾拿著鋤頭把野豬趕走了，可惜田被拱壞了一角，今天少收兩回米。');
+      if (this.scene === 'out' && Math.hypot(this.player.x - b.x, this.player.y - b.y) < 30) this.toast('阿禾把野豬趕走了，田被拱壞了一角。', 3500);
+    }
+
+    // ---------- 魄力與村長 ----------
+    gainMP(n, why) {
+      this.player.mp += n;
+      this.log(why + '。魄力 +' + n + '。');
+      this.toast(why + '。魄力 +' + n, 3600);
+      this.checkElection();
+    }
+    checkElection() {
+      const p = this.player, need = D.TITLES[1];
+      if (this.flags.title !== 'villager' || this.flags.electDay || p.mp < need.mp || p.renown < need.renown) return;
+      this.flags.electDay = this.day;
+      this.log('村裡的人在井邊商量著什麼，看見你就笑。');
+      this.toast('村裡的人好像在商量什麼。去井邊的榜看看，或找魯生聊聊。', 5000);
+    }
+    electionPending() { return this.flags.title === 'villager' && !!this.flags.electDay && this.flags.electAsk !== this.day; }
+    openElection(then) {
+      this.openPanel(() => ({
+        title: '大夥的意思', glyph: '長', glyphInk: '#b4392a', sub: '井邊',
+        body: '<p class="say">魯生代大夥開口：「南街的屋、山上的事、拱田的豬，哪一樣不是你帶的頭？大夥商量過了，想推你當村長。往後村裡的事，你說了算，也得你擔著。」</p>' +
+          '<p class="meta">當上村長之後，可以在榜上發起新的村中事（修井台、開東北山口……），村裡的人也會改口叫你村長。</p>',
+        buttons: [
+          { label: '答應下來', primary: true, act: () => { this.flags.title = 'head'; this.log('大夥推你當了村長。'); this.toast('你當上了村長。榜上可以發起新的村中事了。', 5000); this.closePanel(); this.save(); if (then) then(); } },
+          { label: '再想想', act: () => { this.flags.electAsk = this.day; this.closePanel(); this.toast('大夥說不急，明天再問你。', 2600); } }
+        ]
+      }));
+    }
+    discoverLuwan() {
+      this.flags.luwan = true;
+      this.world.explore(this.world.valley.x, this.world.valley.y, 18);
+      this.log('翻過東北山口，走進了蘆灣村。山那邊原來還有一個村子。');
+      this.gainMP(D.MP.luwan, '頭一個走進了蘆灣村');
+    }
+    openRubble() {
+      this.openPanel(() => ({
+        title: '東北山口', glyph: '坍', glyphInk: '#4a3f36',
+        body: '<p>山口被崩下來的石頭堵死了。石縫裡長著草，看得出很久沒人走過。石頭那邊隱約聽得到雞叫。</p>' +
+          (this.projects.pass.started ? '<p class="meta">「開東北山口」已經在榜上發起了，材料湊齊就能打通。</p>'
+            : this.isHead ? '<p class="meta">你是村長了，可以到井邊的榜上發起「開東北山口」。</p>' : '<p class="meta">要打通，得村裡的人一起動手，也得有人帶頭。等你當上村長，可以在榜上發起。</p>'),
+        buttons: [{ label: '好', act: () => this.closePanel() }]
+      }));
+    }
 
     // ---------- 說話、幫忙 ----------
     askOf(v) {
-      if (!v.active || (v.block && v.block.talk === 'sleep')) return null;
+      if (!v.here || (v.block && v.block.talk === 'sleep')) return null;
       const r = this.rel[v.id];
       if (r.needDay === this.day) return null;
       return r.met ? v.def.need.item : '？';
     }
     talkLine(v) {
       const t = D.TALK[v.id], r = this.rel[v.id], key = v.block ? v.block.talk : 'home';
-      if (!r.met) return t.hello[0];
-      if (this.world.novaBuilt && !r.houseSaid && v.id !== 'tao') { r.houseSaid = true; this.log(v.name + '說：「' + t.house + '」'); return t.house; }
-      if (v.moving) return t.hello[1 + (this.day + v.k) % 2];
-      return t[key] || t.hello[1 + (this.day + v.k) % 2];
+      const head = (line) => (this.isHead && !v.def.region && v.id !== 'fan' ? D.HEAD_GREET + line : line);   // 自己村裡的人改口叫村長
+      if (!r.met) return head(t.hello[0]);
+      if (this.world.novaBuilt && !r.houseSaid && v.id !== 'tao' && !v.def.region && v.id !== 'fan') { r.houseSaid = true; this.log(v.name + '說：「' + t.house + '」'); return head(t.house); }
+      return head(v.moving ? t.hello[1 + (this.day + v.k) % 2] : (t[key] || t.hello[1 + (this.day + v.k) % 2]));
     }
     openTalk(v) {
+      if (this.electionPending() && ['lu', 'gui', 'ahe'].indexOf(v.id) >= 0) return this.openElection(() => this.openTalk(v));
       const r = this.rel[v.id], first = !r.met;
       const asleep = v.block && v.block.talk === 'sleep';
       const st = { line: asleep ? '（' + v.name + '睡熟了，呼吸輕輕的。別吵醒他吧。）' : this.talkLine(v), extra: '' };
       if (!asleep && first) { r.met = true; this.log('認識了' + v.name + '：' + v.def.about); }
       this.openPanel(() => {
-        const t = D.TALK[v.id], need = v.def.need, have = this.inv(need.item), doneToday = r.needDay === this.day;
+        const t = D.TALK[v.id], need = v.def.need, have = this.inv(need.item), doneToday = r.needDay === this.day, p = this.player;
         let needText = '';
         if (!asleep) {
           if (doneToday) needText = t.done;
-          else needText = (v.id === 'lu' && this.project.done && t.needDone) ? t.needDone : (r.helped ? t.need : t.need1);
+          else needText = (v.id === 'lu' && this.projects.nova.done && t.needDone) ? t.needDone : (r.helped ? t.need : t.need1);
         }
         const body = '<p class="say">「' + esc(st.line) + '」</p>' + (st.extra ? '<p class="say">' + st.extra + '</p>' : '') +
           (needText ? '<p class="say need">「' + esc(needText) + '」</p>' : '') +
           (!asleep && !doneToday ? '<p class="meta">今天想要：<b>' + need.item + ' ×' + need.n + '</b>（你有 ' + have + '）</p>' : '') +
-          (r.helped ? '<p class="meta">幫過他之後：' + esc(v.def.helped) + '</p>' : '');
+          (r.helped ? '<p class="meta">幫過之後：' + esc(v.def.helped) + '</p>' : '');
         const btns = [];
         if (!asleep) {
           btns.push({ label: r.chatDay === this.day ? '再聊幾句' : '閒聊', act: () => { st.line = this.chat(v); st.extra = ''; } });
           btns.push({ label: '把' + need.item + ' ×' + need.n + '交給' + v.name, primary: true, disabled: doneToday || have < need.n, hint: doneToday ? '今天已經幫過了' : have < need.n ? '你的' + need.item + '不夠' : '', act: () => { const res = this.deliver(v); st.line = res.line; st.extra = res.extra || ''; } });
+          if (v.id === 'lu' && wRank(p.weapon) < wRank('棍')) btns.push({ label: '請魯生削一根木棍（木 ×2）', disabled: this.inv('木') < 2, hint: '木頭不夠', act: () => { this.addItem('木', -2); p.weapon = '棍'; st.line = '拿去，櫟木的，結實。遇到野獸別硬拚，打不過就跑。'; this.log('魯生替你削了一根木棍。'); this.toast('手上有了木棍：打一下扣五點命。'); } });
+          if (v.id === 'fan') this.peddlerButtons(btns, st);
         }
         btns.push({ label: '告辭', act: () => this.closePanel() });
         return { title: v.name, glyph: v.ch, glyphInk: v.def.ink, sub: D.famWord(r.fam) + ' · ' + (this.npcs.doing(v) || ''), body, buttons: btns };
       });
+    }
+    peddlerButtons(btns, st) {
+      const p = this.player, S = D.PEDDLER.sell;
+      if (wRank(p.weapon) < wRank('刀')) btns.push({ label: '買一把柴刀（' + S['刀'] + '文，打一下扣八點命）', disabled: p.coins < S['刀'], hint: '錢不夠', act: () => { p.coins -= S['刀']; p.weapon = '刀'; st.line = '好刀，對岸鐵匠打的。'; this.toast('手上有了柴刀。'); } });
+      btns.push({ label: '買一罐藥膏（' + S['藥膏'] + '文）', disabled: p.coins < S['藥膏'], hint: '錢不夠', act: () => { p.coins -= S['藥膏']; this.addItem('藥膏', 1); st.line = '傷口抹一點，好得快。'; } });
+      for (const m in D.PEDDLER.buy) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '給他（+' + D.PEDDLER.buy[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.PEDDLER.buy[m]; st.line = '這' + m + '不錯，我收了。'; } });
     }
     chat(v) {
       const r = this.rel[v.id], p = this.player, t = D.TALK[v.id];
@@ -2471,11 +3148,16 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     gossip() {
       const G = D.GOSSIP, list = [];
       if (!this.helped('zhou')) list.push(G.zhouNeed);
-      if (!this.project.done) list.push(G.luNeed, G.project);
+      if (!this.projects.nova.done) list.push(G.luNeed, G.project);
       if (!this.helped('ahe')) list.push(G.aheNeed);
       if (!this.helped('qing')) list.push(G.quietNeed);
-      if (this.project.done) list.push(G.built);
+      if (this.projects.nova.done) list.push(G.built);
       if (this.raining()) list.push(G.rain);
+      if (!this.flags.route) list.push(G.peddler);
+      if (RUINS.some((id) => !this.projects[id].done)) list.push(G.ruins);
+      if (!this.flags.luwan) list.push(G.luwan);
+      if (this.day >= 2) list.push(G.beasts);
+      if (this.flags.title === 'villager' && this.player.mp >= 5) list.push(G.head);
       list.push(G.north, G.west, G.meadow);
       return list[(this.day * 7 + Math.floor(this.min / 37)) % list.length];
     }
@@ -2491,62 +3173,110 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
         case 'ahe': if (first) this.log('阿禾清了田溝。往後每片田每天能多收一回米。'); break;
         case 'zhou': if (first) this.log('小舟修好了漁具。'); break;
         case 'lu': {
-          const room = Math.max(0, D.PROJECT.need['石'] - this.project['石']), used = Math.min(room, need.n);
-          if (used && !this.project.done) { this.project['石'] += used; this.log('魯生送石去打地基。'); extra = '（南街工地的石頭 ' + this.project['石'] + '/' + D.PROJECT.need['石'] + '）'; this.checkProject(); }
-          else if (first) this.log('魯生收下了石頭，說要拿去修井台。');
+          // 魯生把石頭用在正在湊材料的村中事上：南街添屋優先，再來是山口、井台
+          const pid = ['nova', 'pass', 'well'].find((id) => { const pr = this.projects[id]; return pr.started && !pr.done && pr['石'] < (D.PROJECTS[id].need['石'] || 0); });
+          if (pid) {
+            const pr = this.projects[pid], used = Math.min(need.n, D.PROJECTS[pid].need['石'] - pr['石']);
+            pr['石'] += used;
+            this.log(pid === 'nova' ? '魯生送石去打地基。' : '魯生把石頭送去「' + D.PROJECTS[pid].name + '」。');
+            extra = '（' + D.PROJECTS[pid].name + '的石頭 ' + pr['石'] + '/' + D.PROJECTS[pid].need['石'] + '）';
+            this.checkDone(pid);
+          } else if (first) this.log('魯生收下了石頭，說要留著修井台。');
           break;
         }
         case 'gui': if (first) { this.flags.teaCheap = true; this.log('桂婆說往後喝茶、買茶葉都算你便宜些。'); } break;
         case 'qing': if (first) { this.flags.clinicCheap = true; this.log('青嵐說往後來草堂看身子，診金算你一半。'); } break;
         case 'yun': {
-          const id = TIP_ORDER.find((a) => !this.flags.tips[a] && !this.flags.farFirst[a]);
-          if (id) { this.flags.tips[id] = true; const a = this.world.areas[id]; line = (first ? t.thanks1 : t.thanks) + a.tip + '（全島圖上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip); }
-          else line = t.thanksNone;
+          const id = TIP_ORDER.find((a) => !this.flags.tips[a] && !this.flags.farFirst[a] && !(a === 'luwan' && this.flags.luwan));
+          if (id) {
+            this.flags.tips[id] = true;
+            const a = id === 'luwan' ? D.PLACES.luwan : this.world.areas[id];
+            line = (first ? t.thanks1 : t.thanks) + a.tip + '（全島圖上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip);
+          } else line = t.thanksNone;
           break;
         }
         case 'tao': if (first) this.log('陶娘說等窯火旺了，要燒個碗送你。'); break;
+        case 'fan': if (first) { this.flags.route = true; this.flags.routeDay = this.day; this.gainMP(D.MP.route, '幫貨郎老范開了商路，往後每三天來一回'); } break;
+        case 'ge': if (first) this.log('葛老說，往後蘆灣與咱們村就是鄰居，有事互相照應。'); break;
+        case 'hu': if (first) { if (wRank(p.weapon) < wRank('獵刀')) p.weapon = '獵刀'; this.log('石虎送了你一把舊獵刀。'); } break;
+        case 'xian': if (first) { p.armor = true; this.log('阿線替你縫了一件皮襖。'); } break;
       }
       this.applyBonus();
       this.toast('得三文 · 人望 +1 · 和' + v.name + '更熟了', 2600);
+      this.checkElection();
       this.save();
       return { line, extra };
     }
 
-    // ---------- 南街添屋 ----------
-    openProject() {
-      const pr = this.project, need = D.PROJECT.need;
+    // ---------- 共同建設：榜上的村中事、棄屋的修繕 ----------
+    openBoard() {
+      if (this.electionPending()) return this.openElection(() => this.openBoard());
+      if (!this.isHead && !this.projects.nova.done) return this.openProject('nova');   // 一開始榜上只有南街添屋
       this.openPanel(() => {
-        const rows = ['木', '石', '草'].map((m) => '<span class="mat' + (pr[m] >= need[m] ? ' full' : '') + '"><b>' + m + '</b> ' + Math.min(pr[m], need[m]) + '／' + need[m] + '</span>').join('');
-        const body = pr.done
-          ? '<p>南街的新屋已經落成。陶娘' + (this.flags.taoJoined ? '住進去了，常在門前捏陶。' : '就要搭船來了。') + '</p><div class="mats">' + rows + '</div>'
-          : '<p>魯生要在南街蓋一間屋。島外有位陶匠想搬來，屋蓋好了她就來。</p><p>材料可以分次交，交了的都記在榜上；交給魯生的石頭也算在這裡。</p><div class="mats">' + rows + '</div>';
-        const btns = pr.done ? [] : ['木', '石', '草'].map((m) => ({
-          label: '交一份' + m + '（你有 ' + this.inv(m) + '）', primary: true, disabled: pr[m] >= need[m] || this.inv(m) < 1, hint: pr[m] >= need[m] ? m + '已經夠了' : this.inv(m) < 1 ? '你沒有' + m : '',
-          act: () => this.contribute(m)
-        }));
+        const rows = VILLAGE_PROJECTS.map((id) => {
+          const pr = this.projects[id], P = D.PROJECTS[id];
+          const st = pr.done ? '已完成' : pr.started ? '湊材料中：' + D.MATS.filter((m) => P.need[m]).map((m) => m + Math.min(pr[m], P.need[m]) + '/' + P.need[m]).join('、') : P.req === 'head' && !this.isHead ? '要村長才能發起' : '還沒發起';
+          return '<li><b>' + P.name + '</b>　<span class="meta">' + st + '</span></li>';
+        }).join('');
+        const btns = VILLAGE_PROJECTS.map((id) => ({ label: '看「' + D.PROJECTS[id].name + '」', act: () => { this.closePanel(); this.openProject(id); } }));
         btns.push({ label: '離開', act: () => this.closePanel() });
-        return { title: D.PROJECT.name, glyph: '榜', glyphInk: '#5a3e2b', sub: pr.done ? '已落成' : '籌備中', body, buttons: btns };
+        return { title: '榜', glyph: '榜', glyphInk: '#5a3e2b', sub: this.isHead ? '村長 · 魄力 ' + this.player.mp : '村中事', body: '<ul class="notes">' + rows + '</ul>' + (this.isHead ? '' : '<p class="meta">榜上還有幾件事等人帶頭。魄力與人望都到 10，大夥會推你當村長。</p>'), buttons: btns };
       });
     }
-    contribute(m) {
-      const pr = this.project;
-      if (pr.done || pr[m] >= D.PROJECT.need[m] || this.inv(m) < 1) return;
+    openProject(pid) {
+      pid = pid || 'nova';
+      const P = D.PROJECTS[pid], pr = this.projects[pid];
+      this.openPanel(() => {
+        const rows = D.MATS.filter((m) => P.need[m]).map((m) => '<span class="mat' + (pr[m] >= P.need[m] ? ' full' : '') + '"><b>' + m + '</b> ' + Math.min(pr[m], P.need[m]) + '／' + P.need[m] + '</span>').join('');
+        let body;
+        if (pr.done) body = pid === 'nova' ? '<p>南街的新屋已經落成。陶娘' + (this.flags.taoJoined ? '住進去了，常在門前捏陶。' : '就要搭船來了。') + '</p>'
+          : pid === 'pass' ? '<p>東北山口打通了，一條碎石路翻過山去，那邊是蘆灣村。</p>' : pid === 'well' ? '<p>井台砌好了，汲水不再灑一半。</p>' : '<p>這間屋修好了，牆補上、門換新、屋頂鋪了新茅草，誰路過都能進來歇腳。</p>';
+        else body = '<p>' + esc(P.about) + '</p>' + (pr.started ? '<p>材料可以分次交，交了的都記著' + (pid === 'nova' || pid === 'pass' || pid === 'well' ? '；交給魯生的石頭也算在這裡' : '') + '。完成後魄力 +' + P.mp + '。</p>' : '');
+        body += '<div class="mats">' + rows + '</div>';
+        const btns = [];
+        if (!pr.done && !pr.started) {
+          btns.push({ label: '發起這件事', primary: true, disabled: P.req === 'head' && !this.isHead, hint: '當上村長才能發起', act: () => { pr.started = true; this.log('你在榜上發起了「' + P.name + '」。'); this.toast('榜上貼出了「' + P.name + '」，大夥開始湊材料。'); this.save(); } });
+        } else if (!pr.done) {
+          for (const m of D.MATS) if (P.need[m]) btns.push({ label: '交一份' + m + '（你有 ' + this.inv(m) + '）', primary: true, disabled: pr[m] >= P.need[m] || this.inv(m) < 1, hint: pr[m] >= P.need[m] ? m + '已經夠了' : this.inv(m) < 1 ? '你沒有' + m : '', act: () => this.contribute(m, pid) });
+        }
+        btns.push({ label: '離開', act: () => this.closePanel() });
+        return { title: P.name, glyph: P.ruin ? '舍' : '榜', glyphInk: '#5a3e2b', sub: pr.done ? '已完成' : pr.started ? '湊材料中' : '還沒發起', body, buttons: btns };
+      });
+    }
+    contribute(m, pid) {
+      pid = pid || 'nova';
+      const pr = this.projects[pid], P = D.PROJECTS[pid];
+      if (pr.done || !pr.started || !P.need[m] || pr[m] >= P.need[m] || this.inv(m) < 1) return;
       this.addItem(m, -1); pr[m]++; this.player.renown++;
-      this.log('你送了一份' + m + '到南街工地。');
-      this.toast(m + ' 送到工地了 · 人望 +1', 2200);
-      this.checkProject();
+      this.log(pid === 'nova' ? '你送了一份' + m + '到南街工地。' : '你為「' + P.name + '」交了一份' + m + '。');
+      this.toast(m + ' 交出去了 · 人望 +1', 2200);
+      this.checkDone(pid);
+      this.checkElection();
       this.save();
     }
-    checkProject() {
-      const pr = this.project, need = D.PROJECT.need;
-      if (pr.done || !['木', '石', '草'].every((m) => pr[m] >= need[m])) return false;
+    checkProject() { return this.checkDone('nova'); }
+    checkDone(pid) {
+      const pr = this.projects[pid], P = D.PROJECTS[pid];
+      if (pr.done || !D.MATS.every((m) => pr[m] >= (P.need[m] || 0))) return false;
       pr.done = true;
-      this.world.buildNova();
-      this.player.renown += 3;
-      this.log('南街的新屋落成了。');
-      this.toast('材料齊了！魯生領著大夥，南街立起了一間新屋。人望 +3', 5000);
-      // 陶娘搭船來：白天的話過一會兒就到，太晚了就明早
-      this.flags.taoDue = (this.min >= 1200 || this.min < 300) ? (this.min < 300 ? this.day : this.day + 1) * 1440 + 420 : this.abs + 25;
+      if (pid === 'nova') {
+        this.world.buildNova();
+        this.player.renown += 3;
+        this.log('南街的新屋落成了。');
+        this.toast('材料齊了！魯生領著大夥，南街立起了一間新屋。人望 +3', 5000);
+        // 陶娘搭船來：白天的話過一會兒就到，太晚了就明早
+        this.flags.taoDue = (this.min >= 1200 || this.min < 300) ? (this.min < 300 ? this.day : this.day + 1) * 1440 + 420 : this.abs + 25;
+      } else if (pid === 'pass') {
+        this.world.openPass(); this.player.renown += 3;
+        this.log('東北山口打通了。'); this.toast('大夥撬開坍石、鋪上碎石，東北山口打通了！翻過去就是蘆灣村。', 5000);
+      } else if (pid === 'well') {
+        this.world.wellFixed = true; this.player.renown += 2;
+        this.log('井台砌好了，井每天能多汲兩桶水。'); this.toast('井台砌好了：井每天多汲兩桶。', 4000);
+      } else if (P.ruin) {
+        this.world.restoreRuin(pid);
+        this.log('修好了' + D.BLDGS[pid].name + '，野地裡多了一處歇腳的屋子。'); this.toast(D.BLDGS[pid].name + '修好了，往後在這裡也能歇腳過夜。', 4000);
+      }
+      this.gainMP(P.mp, '帶頭做成了「' + P.name + '」');
       return true;
     }
     onTaoSettled() {
@@ -2558,13 +3288,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     }
 
     // ---------- 井、集 ----------
-    openWell() {
-      const node = this.world.nodes.find((n) => n.kind === 'water');
+    openWell(node) {
+      node = node || this.world.nodes.find((n) => n.id === 'water:well');
+      const main = node.id === 'water:well';
       this.openPanel(() => {
         const left = this.world.leftOf(node, this.day), canDrink = this.abs - this.player.wellT >= 60;
         return {
-          title: '井', glyph: '井', glyphInk: '#2f5560', sub: '村心的老井',
-          body: '<p>井水清涼。汲上來的水可以帶走，桂婆的茶肆天天要用。</p><p class="meta">今天還能汲 ' + left + ' 桶（每桶耗 ' + D.GATHER.water.sta + ' 點力）。</p>',
+          title: '井', glyph: '井', glyphInk: '#2f5560', sub: main ? (this.world.wellFixed ? '村心的老井（新砌了井台）' : '村心的老井') : '蘆灣村的井',
+          body: '<p>井水清涼。汲上來的水可以帶走，' + (main ? '桂婆的茶肆天天要用。' : '蘆灣的人也靠它過日子。') + '</p><p class="meta">今天還能汲 ' + left + ' 桶（每桶耗 ' + D.GATHER.water.sta + ' 點力）。</p>',
           buttons: [
             { label: '汲一桶水', primary: true, disabled: !left, hint: left ? '' : '今天汲夠了', act: () => { this.closePanel(); this.startGather(node); } },
             { label: '喝一口井水（力 +6）', disabled: !canDrink, hint: canDrink ? '' : '剛喝過，過一個時辰再來', act: () => { const p = this.player; p.sta = Math.min(100, p.sta + 6); p.joy = Math.min(100, p.joy + 1); p.wellT = this.abs; this.toast('涼水下肚，精神好了些。力 +6'); } },
@@ -2576,16 +3307,18 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     openMarket() {
       const open = this.min >= MARKET_OPEN && this.min < MARKET_CLOSE;
       this.openPanel(() => {
-        const at = this.npcs.list.filter((v) => v.active && !v.inside && v.dest && /^market/.test(v.dest.spot || '') && !v.moving).map((v) => v.name);
+        const at = this.npcs.list.filter((v) => v.here && !v.inside && v.dest && /^market/.test(v.dest.spot || '') && !v.moving).map((v) => v.name);
         const p = this.player;
         if (!open) return { title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '已收攤', body: '<p>攤子都收了，明早七點再開。</p>', buttons: [{ label: '離開', act: () => this.closePanel() }] };
         const btns = [];
-        for (const m in D.MARKET_SELL) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', disabled: this.inv(m) < 1, act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
+        for (const m in D.MARKET_SELL) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
         for (const m in D.MARKET_BUY) btns.push({ label: '買一份' + m + '（' + D.MARKET_BUY[m] + '文）', primary: true, disabled: p.coins < D.MARKET_BUY[m], hint: p.coins < D.MARKET_BUY[m] ? '錢不夠' : '', act: () => { this.addItem(m, 1); p.coins -= D.MARKET_BUY[m]; this.toast('買了一份' + m + '，−' + D.MARKET_BUY[m] + '文'); } });
         btns.push({ label: '離開', act: () => this.closePanel() });
+        const fan = this.npcs.by.fan;
         return {
           title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '你有 ' + p.coins + ' 文',
-          body: '<p>' + (at.length ? at.join('、') + '在集上。' : '這會兒集上人少，午後才熱鬧。') + '</p><p class="meta">集上收米、魚、木、石、草；賣米和魚。茶葉要到茶肆買。</p>', buttons: btns
+          body: '<p>' + (at.length ? at.join('、') + '在集上。' : '這會兒集上人少，午後才熱鬧。') + '</p><p class="meta">集上收米、魚、木、石、草、皮、肉、骨；賣米和魚。茶葉要到茶肆買。' +
+            (fan.here ? '貨郎老范今天在，刀和藥膏找他。' : '刀和藥膏要等貨郎老范的船。') + '</p>', buttons: btns
         };
       });
     }
@@ -2597,6 +3330,12 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const here = (id) => this.occupants(this.scene).some((o) => o.v.id === id && !(o.v.block && o.v.block.talk === 'sleep'));
       if (it === 'home' && code === 'B') return this.openBed();
       if (it === 'home' && code === 'S') return this.openStove();
+      if (it === 'home' && code === 'Q') {
+        return this.openPanel(() => ({ title: '臼', glyph: '臼', glyphInk: '#5f5c56', sub: '石臼', body: '<p>把骨頭放進臼裡，用杵一下一下搗碎，就是骨粉。撒在田裡能肥田，也能賣錢。</p><p class="meta">你有：骨 ' + this.inv('骨') + '、骨粉 ' + this.inv('骨粉') + '</p>', buttons: [
+          { label: '研一份骨粉（骨 ×1，一刻鐘）', primary: true, disabled: this.inv('骨') < 1, hint: '沒有骨頭', act: () => { this.addItem('骨', -1); this.passTime(15); this.addItem('骨粉', 1); this.toast('搗了一刻鐘，得骨粉一份。'); } },
+          { label: '離開', act: () => this.closePanel() }] }));
+      }
+      if (it === 'ruin') return this.openRuinFurn(code);
       if (it === 'tea' && code === 'Y') {
         if (!here('gui')) return info('桂婆不在，茶爐還沒熱。她一早去井邊打水，等會兒就回來。');
         return this.openPanel(() => {
@@ -2618,9 +3357,9 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
           const fee = this.flags.clinicCheap ? D.PRICE.clinicCheap : D.PRICE.clinic;
           return {
             title: '草堂', glyph: '藥', glyphInk: '#3f6a2a', sub: '你有 ' + p.coins + ' 文' + (this.flags.clinicCheap ? ' · 診金減半' : ''),
-            body: '<p>青嵐替你按了按肩背，泡了一碗苦苦的藥茶。</p>',
+            body: '<p>青嵐替你按了按肩背，看了看傷口，泡了一碗苦苦的藥茶。</p>',
             buttons: [
-              { label: '請青嵐看看（' + fee + '文，力回滿、愜意 +10）', primary: true, disabled: p.coins < fee, hint: p.coins < fee ? '錢不夠' : '', act: () => { p.coins -= fee; this.passTime(40); p.sta = 100; p.joy = Math.min(100, p.joy + 10); this.closePanel(); this.toast('肩背鬆了，身子輕了。力回滿。', 3000); } },
+              { label: '請青嵐看看（' + fee + '文，命與力回滿、愜意 +10）', primary: true, disabled: p.coins < fee, hint: p.coins < fee ? '錢不夠' : '', act: () => { p.coins -= fee; this.passTime(40); p.sta = 100; p.hp = 100; p.joy = Math.min(100, p.joy + 10); this.closePanel(); this.toast('傷口上了藥，肩背也鬆了。命與力回滿。', 3000); } },
               { label: '離開', act: () => this.closePanel() }
             ]
           };
@@ -2640,12 +3379,31 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const txt = (FURN_TEXT[it] && FURN_TEXT[it][code]) || ('一' + (code === 'U' ? '張' : '件') + D.FURN[code].ch + '。');
       return info(txt);
     }
-    openBed() {
+    openRuinFurn(code) {
+      const id = this.scene, done = this.projects[id].done, p = this.player;
+      const info = (txt) => this.openPanel(() => ({ title: D.FURN[code].ch, glyph: D.FURN[code].ch, glyphInk: D.FURN[code].ink, body: '<p>' + esc(txt) + '</p>', buttons: [{ label: '好', act: () => this.closePanel() }] }));
+      if (code === 'O') {
+        const L = D.RUIN_LOOT[id];
+        if (this.flags.looted[id]) return info('舊箱子已經翻過了，只剩幾片碎布。');
+        this.flags.looted[id] = true;
+        p.coins += L.coins; for (const [k, n] of Object.entries(L.items)) this.addItem(k, n);
+        this.log('在' + D.BLDGS[id].name + '的舊箱子裡翻到了東西。' + L.note);
+        const got = [L.coins + ' 文'].concat(Object.entries(L.items).map(([k, n]) => k + ' ×' + n)).join('、');
+        return this.openPanel(() => ({ title: '舊箱子', glyph: '箱', glyphInk: '#6a4a33', body: '<p>箱子裡有' + got + '。</p><p class="say">' + esc(L.note) + '</p>', buttons: [{ label: '收下', act: () => this.closePanel() }] }));
+      }
+      if (code === 'B') {
+        if (!done) return info('床板塌了一半，躺不了。修好這間屋，就能在這裡歇腳過夜。');
+        return this.openBed('歇腳屋的床');
+      }
+      if (code === 'Z') return info(done ? '牆角掃乾淨了，還留著一點舊日的煙燻痕。' : '牆角積了厚厚一層塵，踩一腳就揚起來。');
+      return info('桌上擺著一隻缺了口的碗。');
+    }
+    openBed(sub) {
       const p = this.player;
       this.openPanel(() => {
         const night = this.min >= 1080 || this.min < 300;
         return {
-          title: '床', glyph: '床', glyphInk: '#6a4a33', sub: '自己的床',
+          title: '床', glyph: '床', glyphInk: '#6a4a33', sub: sub || '自己的床',
           body: '<p>' + (night ? '天黑了，被窩正暖。' : '天還亮著。小睡一會兒也好。') + '</p>',
           buttons: [
             { label: '歇一個時辰（力 +25）', act: () => { this.passTime(60); p.sta = Math.min(100, p.sta + 25); p.joy = Math.min(100, p.joy + 3); this.closePanel(); this.toast('歇了一個時辰。力 +25'); } },
@@ -2662,23 +3420,23 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       if (this.min >= 300) { this.min = 1440; this.day++; this.onNewDay(); }
       this.min = 360;
       this.sleeping = false;
-      p.sta = 100; p.full = Math.max(0, p.full - 15); p.joy = Math.min(100, p.joy + 10);
+      p.sta = 100; p.hp = Math.min(100, p.hp + 40); p.full = Math.max(0, p.full - 15); p.joy = Math.min(100, p.joy + (this.scene === 'home' ? 10 : 6));
       this.npcs.placeAll(this.day, this.min);
-      if (this.flags.taoDue && this.abs >= this.flags.taoDue - 60) { /* 陶娘的船早上七點到 */ }
+      this.flags.raidCheck = 0;
       this.toast('第' + zh(this.day) + '日，' + (this.raining(true) ? '外頭在下雨。' : '天晴。') + '睡得很好，力回滿了。', 4200);
       this.save();
     }
     openStove() {
       const p = this.player;
-      const cook = (name, need, full, joy, mins) => ({
-        label: name + '（' + Object.entries(need).map(([k, n]) => k + n).join('、') + '，飽 +' + full + '）', primary: true,
+      const cook = (name, need, full, joy, mins, hp) => ({
+        label: name + '（' + matText(need) + '，飽 +' + full + (hp ? '、命 +' + hp : '') + '）', primary: true,
         disabled: Object.entries(need).some(([k, n]) => this.inv(k) < n), hint: '材料不夠',
-        act: () => { for (const [k, n] of Object.entries(need)) this.addItem(k, -n); this.passTime(mins); p.full = Math.min(100, p.full + full); p.joy = Math.min(100, p.joy + joy); this.closePanel(); this.toast('熱騰騰的' + name.replace(/^[煮烤]/, '') + '下肚。飽 +' + full + '、愜意 +' + joy, 3000); }
+        act: () => { for (const [k, n] of Object.entries(need)) this.addItem(k, -n); this.passTime(mins); p.full = Math.min(100, p.full + full); p.joy = Math.min(100, p.joy + joy); p.hp = Math.min(100, p.hp + (hp || 0)); this.closePanel(); this.toast('熱騰騰的' + name.replace(/^[煮烤燉]/, '') + '下肚。飽 +' + full + '、愜意 +' + joy, 3000); }
       });
       this.openPanel(() => ({
         title: '灶', glyph: '灶', glyphInk: '#8f3a24', sub: '自己的灶',
-        body: '<p>生火、淘米、下鍋。熱飯比生吃頂飽得多。</p><p class="meta">你有：米 ' + this.inv('米') + '、魚 ' + this.inv('魚') + '</p>',
-        buttons: [cook('煮魚飯', { '米': 1, '魚': 1 }, 50, 8, 30), cook('煮白粥', { '米': 1 }, 28, 4, 20), cook('烤魚', { '魚': 1 }, 26, 4, 20), { label: '離開', act: () => this.closePanel() }]
+        body: '<p>生火、淘米、下鍋。熱的比生吃頂飽得多。</p><p class="meta">你有：米 ' + this.inv('米') + '、魚 ' + this.inv('魚') + '、肉 ' + this.inv('肉') + '</p>',
+        buttons: [cook('煮魚飯', { '米': 1, '魚': 1 }, 50, 8, 30), cook('燉肉飯', { '米': 1, '肉': 1 }, 55, 8, 35, 10), cook('煮白粥', { '米': 1 }, 28, 4, 20), cook('烤魚', { '魚': 1 }, 26, 4, 20), cook('烤肉', { '肉': 1 }, 30, 5, 20, 6), { label: '離開', act: () => this.closePanel() }]
       }));
     }
     // 背包裡的一樣東西
@@ -2686,10 +3444,11 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const p = this.player;
       const eat = { '米': ['生嚼一把（飽 +8）', () => { p.full = Math.min(100, p.full + 8); this.toast('嚼了一把生米，硬邦邦的。飽 +8'); }],
         '魚': ['生吃（飽 +10、愜意 −2）', () => { p.full = Math.min(100, p.full + 10); p.joy = Math.max(0, p.joy - 2); this.toast('生魚有點腥。飽 +10'); }],
-        '水': ['喝掉（力 +4）', () => { p.sta = Math.min(100, p.sta + 4); this.toast('喝了口水。力 +4'); }] }[n];
+        '水': ['喝掉（力 +4）', () => { p.sta = Math.min(100, p.sta + 4); this.toast('喝了口水。力 +4'); }],
+        '藥膏': ['抹上（命 +30）', () => { p.hp = Math.min(100, p.hp + 30); this.toast('藥膏涼涼的，傷口不那麼疼了。命 +30'); }] }[n];
       this.openPanel(() => ({
-        title: n, glyph: n, glyphInk: '#1c1a17', sub: '你有 ' + this.inv(n),
-        body: '<p>' + esc(D.ITEM_INFO[n] || '') + '</p>' + (n === '米' || n === '魚' ? '<p class="meta">在自己屋裡的灶上煮熟，效果好得多。</p>' : ''),
+        title: n, glyph: n.length > 1 ? n[0] : n, glyphInk: '#1c1a17', sub: '你有 ' + this.inv(n),
+        body: '<p>' + esc(D.ITEM_INFO[n] || '') + '</p>' + (n === '米' || n === '魚' || n === '肉' ? '<p class="meta">在自己屋裡的灶上煮熟，效果好得多。</p>' : ''),
         buttons: (eat ? [{ label: eat[0], disabled: this.inv(n) < 1, act: () => { this.addItem(n, -1); eat[1](); this.closePanel(); } }] : []).concat([{ label: '好', act: () => this.closePanel() }])
       }));
     }
@@ -2705,11 +3464,16 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
           return '<li><span class="g" style="color:' + v.def.ink + '">' + v.ch + '</span><div><b>' + v.name + '</b>　' + D.famWord(r.fam) + '　<span class="meta">' + ask + '</span><br><span class="meta">' + esc(v.def.about) + (r.helped ? '　' + esc(v.def.helped) : '') + '</span></div></li>';
         }).join('') : '<li class="meta">還沒認識誰。走近村民按 E 說話。</li>';
         const far = Object.keys(this.flags.farFirst).map((id) => this.world.areas[id] && this.world.areas[id].name).filter(Boolean);
+        const ladder = D.TITLES.map((t) => (t.id === this.flags.title ? '<b>' + t.name + '</b>' : t.name)).join(' → ');
+        const nextT = D.TITLES[D.TITLES.findIndex((t) => t.id === this.flags.title) + 1];
         const notes = this.journal.slice().reverse().slice(0, 40).map((e) => '<li><span class="when">第' + zh(e.d) + '日 ' + hhmm(e.m) + '</span>' + esc(e.t) + '</li>').join('');
+        const projs = VILLAGE_PROJECTS.concat(RUINS).filter((id) => this.projects[id].started || this.projects[id].done).map((id) => D.PROJECTS[id].name + (this.projects[id].done ? '（完成）' : '')).join('、');
         return {
           title: '見聞錄', glyph: '錄', glyphInk: '#51473b', sub: '第' + zh(this.day) + '日 ' + hhmm(this.min),
-          body: '<h3>自己</h3><p class="meta">銅錢 ' + p.coins + ' 文　人望 ' + p.renown + '（街坊對你幫忙的認可）　膽氣 ' + p.courage + '（第一次在遠處採集時增長' + (far.length ? '；去過：' + far.join('、') : '') + '）</p>' +
-            '<p class="meta">南街添屋：' + (this.project.done ? '已落成' : '木 ' + this.project['木'] + '/2、石 ' + this.project['石'] + '/2、草 ' + this.project['草'] + '/2') + '</p>' +
+          body: '<h3>自己</h3><p class="meta">名分：' + ladder + (nextT ? '<br>下一步：' + (nextT.how || nextT.locked) : '') + '</p>' +
+            '<p class="meta">命 ' + Math.round(p.hp) + '　銅錢 ' + p.coins + ' 文　手上：' + p.weapon + (p.armor ? '　身上：皮襖' : '') + '</p>' +
+            '<p class="meta">魄力 ' + p.mp + '（帶頭做公共的事時增長：村中建設、修棄屋、趕走拱田的野豬、開商路、走進鄰村）<br>人望 ' + p.renown + '（街坊對你幫忙的認可）　膽氣 ' + p.courage + '（第一次在遠處採集時增長' + (far.length ? '；去過：' + far.join('、') : '') + '）</p>' +
+            '<p class="meta">村中事：' + (projs || '還沒有') + '</p>' +
             '<h3>鄰里</h3><ul class="people">' + people + '</ul><h3>見聞</h3><ul class="notes">' + notes + '</ul>',
           buttons: [{ label: '合上', act: () => this.closePanel() }]
         };
@@ -2719,10 +3483,12 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       this.openPanel(() => ({
         title: '怎麼過日子', glyph: '人', glyphInk: '#b4392a',
         body: '<p>你是島上村子裡的一個「人」。村民照自己的作息過日子：早上下田、開茶肆，中午歇腳，午後趕集，傍晚回家。</p>' +
-          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>空白</kbd> 暫停，<kbd>Esc</kbd> 合上。手機：點地面走路，右下角「互動」。</p>' +
+          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>空白</kbd> 暫停，<kbd>Esc</kbd> 合上。手機：點地面走路，右下角「互動」。</p>' +
           '<h3>過一天</h3><p>到林子伐木、到石灘撿石、割草、收米、捕魚、到井邊汲水。每一處每天能收的次數有限（紅點是還能收的），隔天恢復；採集會花力氣。</p>' +
-          '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子（田多收、漁具修好、茶肆與草堂算你便宜、聽到島上的好地方）。</p>' +
-          '<p>井邊的「榜」寫著南街要添一間屋：湊齊木、石、草，屋就會立起來，還會搬來一位新鄰居。</p>' +
+          '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子。</p>' +
+          '<h3>野外</h3><p>野兔、土撥鼠見人就跑；野鹿、野羊、野牛被打才還手；野豬、野狼少見，靠近就撲上來，夜裡的狼更兇。打到的皮、肉、骨可以賣、可以吃（灶上烤）、骨頭能在家裡的臼研成骨粉肥田。命用完會昏倒，醒來在家裡。人跑得比野獸快，打不過就跑。</p>' +
+          '<p>野地裡有幾間棄屋，翻翻舊箱子，湊齊木石草就能修好，往後在那裡也能過夜。</p>' +
+          '<h3>帶頭的事</h3><p>井邊的「榜」寫著村裡要做的事。帶頭做成公共的事（村中建設、修好棄屋、趕走拱田的野豬、幫貨郎開商路、走進鄰村）會長魄力。魄力與人望都到 10，大夥會推你當村長，就能在榜上發起新的事，例如打通東北山口，去看看山那邊的蘆灣村。</p>' +
           '<p>回自己屋裡用灶煮飯、上床歇息；傍晚六點以後可以睡到明晨。太晚不睡，人會撐不住。</p>' +
           '<p class="meta">存檔在這個瀏覽器裡，每二十秒自動存一次，關掉頁面時也會存。</p>',
         buttons: [{ label: '好', act: () => this.closePanel() }]
@@ -2786,24 +3552,28 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
       const p = this.player;
       $('dayname').textContent = '第' + zh(this.day) + '日'; $('period').textContent = periodOf(this.min);
       $('hhmm').textContent = hhmm(this.min); $('weather').textContent = this.raining() ? '雨' : (this.min >= 1140 || this.min < 300 ? '夜' : '晴');
-      for (const [id, v] of [['full', p.full], ['sta', p.sta], ['joy', p.joy]]) {
-        const el = $('bar-' + id); el.style.setProperty('--p', (v / 100).toFixed(3)); el.classList.toggle('low', v < 25); el.title = { full: '飽', sta: '力', joy: '愜意' }[id] + ' ' + Math.round(v);
+      $('title').textContent = this.titleName();
+      for (const [id, v] of [['hp', p.hp], ['full', p.full], ['sta', p.sta], ['joy', p.joy]]) {
+        const el = $('bar-' + id); el.style.setProperty('--p', (v / 100).toFixed(3)); el.classList.toggle('low', v < 25); el.title = { hp: '命', full: '飽', sta: '力', joy: '愜意' }[id] + ' ' + Math.round(v);
       }
-      // 背包
-      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage]);
+      $('hud').classList.toggle('hurt', this.hurtT > 0);
+      // 背包：前七樣總是在，後面的有了才顯示
+      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage, p.mp, p.weapon, p.armor]);
       if (force || sig !== this.bagSig) {
         this.bagSig = sig;
         const bag = $('bag');
         bag.innerHTML = '<span class="chip coin" title="銅錢"><b>文</b>' + p.coins + '</span>' +
-          D.ITEMS.map((n) => '<button class="chip item' + (this.inv(n) ? '' : ' zero') + '" data-item="' + n + '" title="' + esc(D.ITEM_INFO[n]) + '"><b>' + n + '</b>' + this.inv(n) + '</button>').join('') +
-          '<span class="chip stat" title="人望：街坊對你幫忙的認可">望 ' + p.renown + '</span><span class="chip stat" title="膽氣：第一次在遠處採集時增長">膽 ' + p.courage + '</span>';
+          D.ITEMS.filter((n, k) => k < D.CORE_ITEMS || this.inv(n) > 0).map((n) => '<button class="chip item' + (this.inv(n) ? '' : ' zero') + '" data-item="' + n + '" title="' + esc(D.ITEM_INFO[n]) + '"><b>' + n + '</b>' + this.inv(n) + '</button>').join('') +
+          '<span class="chip stat" title="手上的傢伙：打一下扣幾點命">手 ' + p.weapon + (p.armor ? '・皮襖' : '') + '</span>' +
+          '<span class="chip stat" title="人望：街坊對你幫忙的認可">望 ' + p.renown + '</span><span class="chip stat" title="膽氣：第一次在遠處採集時增長">膽 ' + p.courage + '</span>' +
+          '<span class="chip stat" title="魄力：帶頭做公共的事時增長">魄 ' + p.mp + '</span>';
       }
       // 提示
       let tip = '';
       if (this.action) tip = D.GATHER[this.action.node.kind].verb + '中……';
       else if (!this.panel) {
         const c = this.candidates();
-        if (c.length) tip = '<kbd>E</kbd> ' + esc(c[0].label) + (c.length > 1 ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
+        if (c.length) tip = '<kbd>E</kbd> ' + esc(c[0].label) + (c.length > 1 && c[0].type !== 'beast' ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
       }
       if (tip !== this.tipSig) { this.tipSig = tip; $('prompt').innerHTML = tip; $('prompt').classList.toggle('hidden', !tip); $('btn-act').classList.toggle('ready', !!tip && !this.action); }
     }
@@ -2819,14 +3589,14 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
           if (e.code === 'Escape') { this.closePanel(); e.preventDefault(); return; }
           const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
           if (m) { this.pressButton(+m[1] - 1); e.preventDefault(); return; }
-          if (e.code === 'KeyE') { this.pressE(); e.preventDefault(); }
+          if (e.code === 'KeyE' && !e.repeat) { this.pressE(); e.preventDefault(); }
           if (e.code === 'Space' && this.panel.spec && this.panel.spec.title === '暫停') { this.closePanel(); e.preventDefault(); }
           return;
         }
         if (MOVE.indexOf(e.code) >= 0) { this.keys.add(e.code); if (this.action) this.action = null; if (this.pending || this.walkTarget) this.cancelMove(); e.preventDefault(); return; }
+        if (e.code === 'KeyE') { this.keys.add('KeyE'); if (!e.repeat) this.pressE(); e.preventDefault(); return; }
         if (e.repeat) return;
-        if (e.code === 'KeyE') { this.pressE(); e.preventDefault(); }
-        else if (e.code === 'KeyM') { this.openMap(); e.preventDefault(); }
+        if (e.code === 'KeyM') { this.openMap(); e.preventDefault(); }
         else if (e.code === 'KeyJ') { this.openJournal(); e.preventDefault(); }
         else if (e.code === 'KeyH') { this.openHelp(); e.preventDefault(); }
         else if (e.code === 'Space') { this.openPause(); e.preventDefault(); }
@@ -2868,8 +3638,8 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
   // ---------- 標題頁 ----------
   function summary(s) {
     if (!s) return '';
-    const done = s.project && s.project.done;
-    return '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　人望 ' + ((s.player && s.player.renown) | 0) + '　南街新屋：' + (done ? '已落成' : '籌備中') +
+    const pr = s.projects || (s.project ? { nova: s.project } : {}), done = pr.nova && pr.nova.done, t = s.flags && s.flags.title === 'head' ? '村長' : '村民';
+    return '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋：' + (done ? '已落成' : '籌備中') +
       (s.savedAt ? '　（' + new Date(s.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 存）' : '');
   }
   function showStart(game) {
@@ -2886,6 +3656,7 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
     try { game = new Game(); } catch (e) { $('loading').textContent = '生成地圖時出了錯：' + e.message; throw e; }
     root.RJ = { game, D, U, Game };
     $('loading').classList.add('hidden');
+    if (params.get('nobeasts') === '1') game.beastsOn = false;
     $('b-continue').addEventListener('click', () => { const s = Game.readSave(); if (s) game.load(s); });
     $('b-new').addEventListener('click', () => {
       const bn = $('b-new');

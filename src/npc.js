@@ -12,12 +12,14 @@
       this.x = 0; this.y = 0; this.px = 0; this.py = 0;   // 現在站的格子、上一格（畫面內插用）
       this.path = []; this.prog = 0;
       this.inside = null;    // 在哪間屋裡
+      this.away = false;     // 不在島上（過路貨郎不來的日子）
       this.destKey = ''; this.dest = null; this.block = null;
       this.fidgetT = 0; this.home = def.home;
       this.arriveDay = -1;   // 搬來那天：先走到新屋
       this.bob = k * 1.7;
     }
     get moving() { return this.path.length > 0; }
+    get here() { return this.active && !this.away; }
     // 畫面上的位置（格子座標，含走到一半）
     get rx() { if (!this.path.length) return this.x; const n = this.path[0], L = (n.x !== this.x && n.y !== this.y) ? SQ2 : 1; return this.x + (n.x - this.x) * Math.min(1, this.prog / L); }
     get ry() { if (!this.path.length) return this.y; const n = this.path[0], L = (n.x !== this.x && n.y !== this.y) ? SQ2 : 1; return this.y + (n.y - this.y) * Math.min(1, this.prog / L); }
@@ -31,6 +33,7 @@
       this.stuck = 0;          // 找不到路、只好直接過去的次數（測試要是零）
       this.cornerCuts = 0;     // 斜穿牆角的次數（測試要是零）
       this.steps = 0; this.roadSteps = 0;   // 走了幾步、其中幾步在路上（看村民是不是走小徑）
+      this.visitDay = () => true;           // 過路的人哪幾天來（由 game 設定）
     }
     // 某天的作息：每段開始時間各錯開 -10 到 +14 分鐘（固定，同一天同一人每次一樣）
     blocksFor(v, day) {
@@ -50,6 +53,7 @@
     // 把去處解成：{inside: 屋} 或 {x, y}
     resolve(v, b, day, min) {
       const S = this.world.spots, d = b.dest;
+      if (d === 'away' || (v.def.visitor && !this.visitDay(day))) return { away: true, key: 'away' };
       if (d === 'arrive') return { inside: 'nova', key: 'in:nova' };
       if (d === 'in') return { inside: v.home, key: 'in:' + v.home };
       if (typeof d === 'string' && d.indexOf('in:') === 0) { const id = d.slice(3); return this.world.isOpen(id) ? { inside: id, key: d } : { inside: v.home, key: 'in:' + v.home }; }
@@ -68,6 +72,8 @@
     place(v, day, min) {
       const b = this.blockAt(v, day, min), dest = this.resolve(v, b, day, min);
       v.block = b; v.dest = dest; v.destKey = dest.key; v.path = []; v.prog = 0; v.fidgetT = 0;
+      v.away = !!dest.away;
+      if (dest.away) { const e = this.world.spots.pierEnd; v.inside = null; v.x = v.px = e.x; v.y = v.py = e.y; return; }
       if (dest.inside) { const f = this.world.bldgs[dest.inside].front; v.inside = dest.inside; v.x = v.px = f.x; v.y = v.py = f.y; }
       else { v.inside = null; v.x = v.px = dest.x; v.y = v.py = dest.y; }
     }
@@ -85,11 +91,14 @@
       v.block = b;
       if (dest.key !== v.destKey) {
         v.destKey = dest.key; v.dest = dest; v.fidgetT = 0;
+        if (dest.away) { v.away = true; v.path = []; v.inside = null; return; }   // 搭船走了
+        if (v.away) { const e = W.spots.pierEnd; v.away = false; v.x = v.px = e.x; v.y = v.py = e.y; v.path = []; }   // 下船
+
         if (v.inside && dest.inside === v.inside) { v.path = []; return; }
         if (v.inside) { const f = W.bldgs[v.inside].front; v.inside = null; v.x = v.px = f.x; v.y = v.py = f.y; }   // 出門
         this.route(v, dest.inside ? W.bldgs[dest.inside].front : dest);
       }
-      if (v.inside) return;
+      if (v.inside || v.away) return;
       // 走路
       if (v.path.length) {
         v.prog += D.NPC_SPEED * dtMin;
@@ -129,6 +138,7 @@
     // 此刻在做什麼（給對話框與頭上的小字）
     doing(v) {
       if (!v.active) return '';
+      if (v.away) return '不在島上';
       if (v.inside) return v.block ? v.block.act : '在屋裡';
       if (v.path.length && v.dest) {
         if (v.dest.inside) return v.dest.inside === v.home ? '正往家裡走' : '正往' + D.BLDGS[v.dest.inside].name + '去';

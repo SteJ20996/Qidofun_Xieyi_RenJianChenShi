@@ -20,7 +20,7 @@ const browser = await chromium.launch(proxy ? { proxy } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await ctx.newPage();
 const errors = [];
-const watch = (pg) => { pg.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); pg.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g/.test(m.text())) errors.push('console: ' + m.text()); }); };
+const watch = (pg) => { pg.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); pg.on('console', (m) => { const u = (m.location() && m.location().url) || ''; if (m.type() === 'error' && !/fonts\.g/.test(m.text() + u)) errors.push('console: ' + m.text() + ' ' + u); }); };
 watch(page);
 const results = [];
 const ok = (name, cond, info) => results.push((cond ? 'PASS ' : 'FAIL ') + name + (info !== undefined ? ' ' + JSON.stringify(info) : ''));
@@ -30,14 +30,18 @@ const shot = (pg, name) => pg.screenshot({ path: path.join(out, name + '.png') }
 // 頁面裡的小工具
 const HELPERS = () => {
   const g = RJ.game, D = RJ.D;
+  g.beastsOn = false; g.beasts.list = [];   // 一般的測試先把野獸收起來，野獸的測試自己放
   window.H = {
     g, D,
-    tp(x, y) { const p = g.player; g.scene = 'out'; p.x = p.px = x; p.y = p.py = y; p.path = []; p.prog = 0; g.pending = null; g.walkTarget = null; g.camSnap = true; g.closePanel(); },
+    // 找一塊空曠、野獸站得住的草地（四周 r 格都行）
+    openGround(r) { const w = g.world, B = g.beasts; for (const i of w.habitats['牛'].concat(w.habitats['兔'])) { const x = i % 300, y = (i / 300) | 0; let ok = true; for (let dy = -r; dy <= r && ok; dy++) for (let dx = -r; dx <= r && ok; dx++) if (!B.canStand(null, x + dx, y + dy)) ok = false; if (ok) return { x, y }; } return null; },
+    run(sec) { for (let k = 0; k < sec * 10; k++) { g.beasts.update(0.1, g); g.player.atkT = Math.max(0, g.player.atkT - 0.1); } },
+    tp(x, y) { const p = g.player; g.scene = 'out'; p.x = p.px = x; p.y = p.py = y; p.path = []; p.prog = 0; g.pending = null; g.walkTarget = null; g.camSnap = true; g.closePanel(); g.world.explore(x, y, D.EXPLORE_R); },
     sim(m) { for (let k = 0; k < m; k++) g.tickTime(1); },
     setTime(min) { g.min = min; g.npcs.placeAll(g.day, g.min); },
     nextTo(x, y) { const w = g.world; for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) if (w.walk(x + dx, y + dy)) return { x: x + dx, y: y + dy }; return null; },
     gatherAt(node) { const a = node.kind === 'rice' ? null : H.nextTo(node.x, node.y); if (a) H.tp(a.x, a.y); else { const i = node.tiles.find((t) => g.world.walk(t % 300, (t / 300) | 0)); H.tp(i % 300, (i / 300) | 0); } g.startGather(node); if (g.action) { g.action.t = g.action.dur; g.advance(0.0001); } },
-    btn(label) { if (g.panel) g.renderPanel(); const b = [...document.querySelectorAll('#p-btns .pbtn')].findIndex((e) => e.textContent.indexOf(label) >= 0); if (b < 0) return false; g.pressButton(b); return true; },
+    btn(label) { if (g.panel) g.renderPanel(); const b = [...document.querySelectorAll('#p-btns .pbtn')].findIndex((e) => e.textContent.indexOf(label) >= 0 && !e.disabled); if (b < 0) return false; g.pressButton(b); return true; },
     panelText() { return document.getElementById('panel').classList.contains('hidden') ? '' : document.getElementById('panel').textContent; },
     toasts() { return document.getElementById('toasts').textContent; }
   };
@@ -86,9 +90,10 @@ try {
 
   // ---------- 2. 都走得到 ----------
   r = await page.evaluate(() => {
-    const g = H.g, w = g.world, hf = w.bldgs.home.front, bad = [];
-    const can = (x, y) => !!w.pathPlayer(hf.x, hf.y, x, y) || (hf.x === x && hf.y === y);
-    const canNext = (x, y) => !!w.pathNextTo(hf.x, hf.y, x, y);
+    const g = H.g, w = g.world, hf0 = w.bldgs.home.front, vr = w.pass.root, bad = [];
+    const from = (x, y) => (w.inValley(x, y) || g.gen.inValley[w.i(x, y)] ? vr : hf0);   // 蘆灣村（山口還沒開）從它自己的井邊算
+    const can = (x, y) => { const hf = from(x, y); return !!w.pathPlayer(hf.x, hf.y, x, y) || (hf.x === x && hf.y === y); };
+    const canNext = (x, y) => { const hf = from(x, y); return !!w.pathNextTo(hf.x, hf.y, x, y) || !!w.pathNextTo(vr.x, vr.y, x, y); };
     for (const id in w.bldgs) if (!can(w.bldgs[id].front.x, w.bldgs[id].front.y)) bad.push('門前 ' + id);
     for (const n of w.nodes) if (!(w.walk(n.x, n.y) ? can(n.x, n.y) : canNext(n.x, n.y)) && !n.tiles.some((i) => can(i % 300, (i / 300) | 0))) bad.push('採集 ' + n.id);
     for (const k in w.spots) if (!can(w.spots[k].x, w.spots[k].y)) bad.push('地點 ' + k);
@@ -135,14 +140,14 @@ try {
     const at9 = {}, at19 = {};
     for (let m = 360; m < 1440 + 300; m++) {
       g.tickTime(1);
-      if (Math.floor(g.min) === 570 && g.day === 1) for (const v of N.list) if (v.active) { const d = v.dest; at9[v.id] = v.inside ? 'in:' + v.inside : (d && !d.inside ? Math.max(Math.abs(v.x - d.x), Math.abs(v.y - d.y)) : 'walk'); }
-      if (Math.floor(g.min) === 1185 && g.day === 1) for (const v of N.list) if (v.active) at19[v.id] = v.inside;
+      if (Math.floor(g.min) === 570 && g.day === 1) for (const v of N.list) if (v.here) { const d = v.dest; at9[v.id] = v.inside ? 'in:' + v.inside : (d && !d.inside ? Math.max(Math.abs(v.x - d.x), Math.abs(v.y - d.y)) : 'walk'); }
+      if (Math.floor(g.min) === 1185 && g.day === 1) for (const v of N.list) if (v.here) at19[v.id] = v.inside;
     }
     const moved = N.list.filter((v) => v.active).map((v) => v.inside || v.x + ',' + v.y).some((s, k) => s !== pos0[k]);
     return { at9, at19, stuck: N.stuck, cuts: N.cornerCuts, steps: N.steps, road: N.roadSteps, day: g.day, moved };
   });
   ok('九點半：村民都在工作的地方（兩格內）或該在的屋裡', Object.values(r.at9).every((v) => typeof v === 'string' ? v.indexOf('in:') === 0 : v <= 2), r.at9);
-  ok('晚上七點多：大家都回家了', Object.entries(r.at19).every(([id, b]) => b === { ahe: 'ahe', zhou: 'fish', lu: 'wood', gui: 'tea', qing: 'herb', yun: 'inn' }[id]), r.at19);
+  ok('晚上七點多：大家都回家了（蘆灣村的人也是）', Object.entries(r.at19).every(([id, b]) => b === { ahe: 'ahe', zhou: 'fish', lu: 'wood', gui: 'tea', qing: 'herb', yun: 'inn', ge: 'ghead', hu: 'hunter', xian: 'weave' }[id]) && Object.keys(r.at19).length === 9, r.at19);
   ok('沒有人找不到路', r.stuck === 0, r.stuck);
   ok('沒有人斜穿牆角', r.cuts === 0, r.cuts);
   ok('村民多半走在小徑與橋上', r.steps > 300 && r.road / r.steps > 0.6, { steps: r.steps, road: r.road, k: +(r.road / r.steps).toFixed(2) });
@@ -250,7 +255,7 @@ try {
 
   r = await page.evaluate(() => {
     const g = H.g, w = g.world, hf = w.bldgs.home.front, bad = [];
-    for (const k in w.spots) if (!w.pathNPC(hf.x, hf.y, w.spots[k].x, w.spots[k].y) && !(hf.x === w.spots[k].x && hf.y === w.spots[k].y)) bad.push(k);
+    for (const k in w.spots) { const s = w.spots[k], f = w.inValley(s.x, s.y) ? w.pass.root : hf; if (!w.pathNPC(f.x, f.y, s.x, s.y) && !(f.x === s.x && f.y === s.y)) bad.push(k); }
     const b = w.bldgs.nova; H.tp(b.front.x, b.front.y); g.enter('nova'); const inn = g.scene; g.exitBuilding(); const back = g.scene, backAt = [g.player.x, g.player.y];
     // 陶娘隔天有自己的作息
     const N = g.npcs; N.stuck = 0; H.sim(1440 - Math.floor(g.min) + 420);
@@ -319,12 +324,222 @@ try {
   ok('村民站在門口時，可以選說話或進屋', r.c.indexOf('npc') >= 0 && r.c.indexOf('door') >= 0 && /說話/.test(r.chooser) && /進茶肆/.test(r.chooser), r);
   await page.evaluate(() => H.g.npcs.placeAll(H.g.day, H.g.min));
 
+
+  // ---------- 12. 這一輪：時間、野獸與打獵 ----------
+  r = await page.evaluate(() => ({ daySecs: 1440 / H.D.MIN_PER_SEC, fastest: Math.max(...Object.values(H.D.BEASTS).map((b) => b.spd)), me: H.D.PLAYER_SPEED }));
+  ok('時間比山海有形（一天 300 秒）慢五倍：一天 1500 秒', Math.abs(r.daySecs - 1500) < 1, r);
+  ok('人跑得比所有野獸快', r.me > r.fastest, r);
+  r = await page.evaluate(() => {
+    const g = H.g, B = g.beasts, w = g.world, vc = g.gen.vc;
+    g.beastsOn = true; B.list = []; B.populate({ x: vc.x, y: vc.y }, false);
+    const counts = {}; for (const b of B.list) counts[b.type] = (counts[b.type] || 0) + 1;
+    const bad = () => ({ village: B.list.filter((b) => !b.raid && Math.hypot(b.x - vc.x, b.y - vc.y) < 34).length, valley: B.list.filter((b) => w.inValley(b.x, b.y)).length, wall: B.list.filter((b) => !w.walk(b.x, b.y)).length });
+    const b0 = bad(); g.scene = 'home'; H.run(30); g.scene = 'out'; const b1 = bad();
+    return { counts, b0, b1, n: B.list.length };
+  });
+  ok('七種野獸都在野外：不進村子、不進山谷、不站在水裡牆裡（放牠們跑三十秒後也一樣）', Object.keys(r.counts).length === 7 && !r.b0.village && !r.b0.valley && !r.b0.wall && !r.b1.village && !r.b1.valley && !r.b1.wall, r);
+  r = await page.evaluate(() => {
+    const g = H.g, B = g.beasts, p = g.player, o = H.openGround(4), res = {};
+    if (!o) return { none: true };
+    H.setTime(720); H.tp(o.x, o.y); p.hp = 100; p.armor = false; p.weapon = '拳'; p.inv = {};
+    // 兔子見人就跑
+    B.list = []; const rab = B.spawn('兔', o.x + 2, o.y); H.run(1.2); res.rabbitRan = Math.hypot(rab.x - o.x, rab.y - o.y) > 2.5;
+    // 打兔子：拳頭兩下，得皮
+    B.list = []; const r2 = B.spawn('兔', o.x + 1, o.y); g.attack(r2); p.atkT = 0; g.attack(r2); res.rabbitPelt = g.inv('皮'); res.rabbitDead = !!r2.dead;
+    // 野牛被打才還手
+    B.list = []; p.hp = 100; const ox = B.spawn('牛', o.x + 1, o.y); H.run(2); res.cowCalm = p.hp === 100;
+    p.atkT = 0; g.attack(ox); H.run(2.5); res.cowBit = p.hp < 100;
+    // 夜裡的狼：遠遠看見就撲上來；穿皮襖疼得少
+    B.list = []; p.hp = 100; H.setTime(1300); g.beastsOn = true; const wolf = B.spawn('狼', o.x + 4, o.y); H.run(3); res.wolfCame = Math.max(Math.abs(wolf.x - o.x), Math.abs(wolf.y - o.y)) <= 1; res.wolfBit = 100 - p.hp;
+    p.hp = 100; p.armor = true; g.hurt(13, wolf); res.armorHit = 100 - p.hp; p.armor = false;
+    // 獵刀三下打死狼：皮、肉、骨
+    p.weapon = '獵刀'; p.inv = {}; for (let k = 0; k < 4 && !wolf.dead; k++) { p.atkT = 0; g.attack(wolf); } res.wolfLoot = Object.assign({}, p.inv);
+    // 命用完：昏倒，醒來在家
+    B.list = []; H.tp(o.x, o.y); p.hp = 5; const w2 = B.spawn('狼', o.x + 1, o.y); g.hurt(13, w2); res.faint = { scene: g.scene, hp: p.hp, note: g.journal.some((e) => /昏了過去/.test(e.t)) };
+    g.exitBuilding(); B.list = []; g.beastsOn = false;
+    return res;
+  });
+  ok('野兔見人就跑', r.rabbitRan, r);
+  ok('打野兔：拳頭兩下打到，得一張皮', r.rabbitDead && r.rabbitPelt === 1, r);
+  ok('野牛不惹牠就不咬人，打了牠會還手', r.cowCalm && r.cowBit, r);
+  ok('夜裡的野狼遠遠就撲上來咬人', r.wolfCame && r.wolfBit > 0, r);
+  ok('穿皮襖被咬只疼七成', r.armorHit === 9, r.armorHit);
+  ok('獵刀打死野狼：皮一、肉一、骨二', r.wolfLoot['皮'] === 1 && r.wolfLoot['肉'] === 1 && r.wolfLoot['骨'] === 2, r.wolfLoot);
+  ok('命用完會昏倒，醒來在自家（命 35）', r.faint.scene === 'home' && r.faint.hp === 35 && r.faint.note, r.faint);
+
+  // 野豬拱田：趕跑牠保住田、長魄力；沒人管就少收
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, B = g.beasts, p = g.player, res = {};
+    g.beastsOn = true; B.list = []; H.setTime(330);
+    const f = w.nodes.find((n) => n.id === 'rice:f1'), per0 = w.perOf(f, g.day);
+    let b = B.raid(f, g.day); w.raided = { node: f.id, day: g.day }; res.per = [per0, w.perOf(f, g.day)];
+    g.scene = 'home'; H.run(25); g.scene = 'out'; res.inField = Math.max(Math.abs(b.x - b.raidAt.x), Math.abs(b.y - b.raidAt.y)) <= 2;
+    const a = H.nextTo(b.x, b.y); H.tp(a.x, a.y); const mp0 = p.mp; p.atkT = 0; p.weapon = '棍'; g.attack(b);
+    res.mp = p.mp - mp0; res.saved = w.perOf(f, g.day) === per0; g.scene = 'home'; H.run(25); g.scene = 'out'; res.gone = !B.list.includes(b);
+    // 第二回沒人管：十點阿禾趕走，田少收
+    B.list = []; H.setTime(540); b = B.raid(f, g.day); w.raided = { node: f.id, day: g.day };
+    H.sim(70); res.timeout = { gone: !!b.dead, per: w.perOf(f, g.day), log: g.journal.some((e) => /阿禾拿著鋤頭/.test(e.t)) };
+    w.raided = null; B.list = []; g.beastsOn = false;
+    return res;
+  });
+  ok('野豬拱田：那片田少收兩回', r.per[1] === r.per[0] - 2, r.per);
+  ok('野豬真的跑進田裡', r.inField, r);
+  ok('打一下就把野豬趕跑：田保住了、魄力 +2', r.mp === 2 && r.saved && r.gone, r);
+  ok('沒人管：十點阿禾趕走野豬，田今天少收', r.timeout.gone && r.timeout.log && r.timeout.per === r.per[1], r.timeout);
+
+  // 灶上的肉、臼研骨粉、骨粉肥田
+  r = await page.evaluate(() => {
+    const g = H.g, p = g.player, w = g.world, res = {};
+    H.setTime(800); g.enterScene('home'); p.inv = { '米': 1, '肉': 1, '骨': 1 }; p.full = 20; p.hp = 50;
+    const furn = (c) => g.interior().furn.find((f) => f.code === c);
+    g.openFurn(furn('S')); H.btn('燉肉飯'); res.stew = { full: Math.round(p.full), hp: Math.round(p.hp), meat: g.inv('肉') };
+    g.openFurn(furn('Q')); H.btn('研一份骨粉'); res.meal = g.inv('骨粉');
+    g.exitBuilding();
+    const f = w.nodes.find((n) => n.id === 'rice:f2'), i = f.tiles.find((t) => w.walk(t % 300, (t / 300) | 0)); H.tp(i % 300, (i / 300) | 0);
+    const per0 = w.perOf(f, g.day), c = g.candidates().find((x) => x.type === 'fert'); if (c) g.act(c);
+    res.fert = { had: !!c, per0, per1: w.perOf(f, g.day), tomorrow: w.perOf(f, g.day + 1), later: w.perOf(f, g.day + 2), meal: g.inv('骨粉') };
+    return res;
+  });
+  ok('灶上燉肉飯：飽 +55、命 +10', r.stew.full >= 72 && r.stew.hp >= 59 && r.stew.meat === 0, r.stew);
+  ok('家裡的臼把骨頭研成骨粉', r.meal === 1, r.meal);
+  ok('骨粉撒在田裡：今明兩天多收一回', r.fert.had && r.fert.per1 === r.fert.per0 + 1 && r.fert.tomorrow === r.fert.per0 + 1 && r.fert.later === r.fert.per0 && r.fert.meal === 0, r.fert);
+
+  // ---------- 13. 過路貨郎 ----------
+  r = await page.evaluate(() => {
+    const g = H.g, N = g.npcs, fan = N.by.fan, p = g.player, res = {};
+    g.flags.route = false; g.rel.fan.needDay = 0; g.rel.fan.helped = false;
+    res.days = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].filter((d) => g.visitDay(d));
+    g.day = 7; H.setTime(330); res.early = fan.here; H.setTime(400); g.tickTime(25); g.tickTime(1); res.landed = fan.here && fan.x === g.world.spots.pierEnd.x;
+    H.setTime(700); res.market = fan.here && fan.x === g.world.spots.marketP.x && fan.y === g.world.spots.marketP.y;
+    const a = H.nextTo(fan.x, fan.y); H.tp(a.x, a.y); p.coins = 20; p.inv = { '皮': 2, '米': 2 }; p.weapon = '棍';
+    g.openTalk(fan); H.btn('買一罐藥膏'); H.btn('賣一份皮給他'); H.btn('買一把柴刀');
+    res.trade = { coins: p.coins, salve: g.inv('藥膏'), pelt: g.inv('皮'), weapon: p.weapon };
+    const mp0 = p.mp; H.btn('把米'); g.closePanel(); res.route = { on: g.flags.route, mp: p.mp - mp0 };
+    res.days2 = [8, 9, 10, 11, 12, 13, 14, 15, 16].filter((d) => g.visitDay(d));
+    H.setTime(1150); res.gone = fan.away && !fan.here;
+    return res;
+  });
+  ok('貨郎開商路前每五天來一回（第二、七、十二天）', JSON.stringify(r.days) === '[2,7,12]', r.days);
+  ok('貨郎早上從渡口上岸、在集上擺攤、傍晚搭船走', !r.early && r.landed && r.market && r.gone, r);
+  ok('跟貨郎買藥膏、柴刀，賣皮', r.trade.coins === 4 && r.trade.salve === 1 && r.trade.pelt === 1 && r.trade.weapon === '刀', r.trade);
+  ok('送貨郎兩把米：開了商路、魄力 +3，往後每三天來', r.route.on && r.route.mp === 3 && JSON.stringify(r.days2) === '[10,13,16]', r);
+
+  // ---------- 14. 棄屋 ----------
+  await page.evaluate(() => { const g = H.g, b = g.world.bldgs.ruinW; H.setTime(600); H.tp(b.front.x, b.front.y + 1); });
+  await page.waitForTimeout(500); await shot(page, '14-ruin-outside');
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, p = g.player, b = w.bldgs.ruinW, res = {};
+    H.tp(b.front.x, b.front.y); res.cands = g.candidates().map((c) => c.type);
+    g.enter('ruinW'); res.inside = g.scene;
+    const it = g.interior(), chest = it.furn.find((f) => f.code === 'O'), bed = it.furn.find((f) => f.code === 'B');
+    p.inv = {}; const c0 = p.coins; g.openFurn(chest); res.letter = /蘆灣/.test(H.panelText()); g.closePanel(); res.loot = { coins: p.coins - c0, bone: g.inv('骨') };
+    g.openFurn(chest); g.closePanel(); res.again = p.coins - c0;
+    g.openFurn(bed); res.bedBroken = /塌了一半/.test(H.panelText()); g.closePanel();
+    g.exitBuilding();
+    p.inv = { '木': 3, '石': 2, '草': 2 }; const mp0 = p.mp;
+    g.openProject('ruinW'); for (const m of ['木', '木', '木', '石', '石', '草', '草']) H.btn('交一份' + m); g.closePanel();
+    res.done = g.projects.ruinW.done; res.mp = p.mp - mp0; res.shards = b.shards.filter((i) => w.t[i] === H.D.T.SHARD).length;
+    g.enter('ruinW'); g.openFurn(bed); res.bedOk = /睡到明晨/.test(H.panelText()); g.closePanel();
+    H.setTime(1200); g.openFurn(bed); H.btn('睡到明晨'); res.woke = { scene: g.scene, min: g.min };
+    return res;
+  });
+  ok('棄屋門口可以進去，也可以修繕', r.cands.indexOf('door') >= 0 && r.cands.indexOf('project') >= 0 && r.inside === 'ruinW', r.cands);
+  ok('舊箱子只能翻一次（四文、一塊骨頭、一封信）', r.loot.coins === 4 && r.loot.bone === 1 && r.again === 4 && r.letter, r.loot);
+  ok('沒修好的床躺不了', r.bedBroken);
+  ok('湊齊木三石二草二：棄屋修好、塌牆補回、魄力 +3', r.done && r.shards === 0 && r.mp === 3, r);
+  ok('修好的歇腳屋能睡到明晨，醒來還在那裡', r.bedOk && r.woke.scene === 'ruinW' && r.woke.min === 360, r.woke);
+  await page.waitForTimeout(300); await shot(page, '15-ruin-inside');
+  await page.evaluate(() => H.g.exitBuilding());
+
+  // ---------- 15. 魄力、村長、榜上的村中事、東北山口、蘆灣村 ----------
+  await page.evaluate(() => { const g = H.g, o = g.world.pass.outer; H.setTime(600); H.tp(o.x, o.y + 1); });
+  await page.waitForTimeout(500); await shot(page, '16-pass-blocked');
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, p = g.player, res = {}, hf = w.bldgs.home.front, lw = w.spots.luWell;
+    let near = null; for (const i of w.pass.tiles) { const x = i % 300, y = (i / 300) | 0; for (let d = 0; d < 8 && !near; d++) { const nx = x + U.DX[d], ny = y + U.DY[d]; if (w.walk(nx, ny) && !w.inValley(nx, ny) && w.pathPlayer(hf.x, hf.y, nx, ny)) near = { x: nx, y: ny }; } if (near) break; }
+    H.tp(near.x, near.y); res.rubbleCand = g.candidates().some((c) => c.type === 'rubble');
+    res.blocked = !w.pathPlayer(hf.x, hf.y, lw.x, lw.y);
+    // 不是村長：發起不了
+    g.flags.title = 'villager'; g.flags.electDay = 0; g.openProject('pass'); res.cantStart = !H.btn('發起這件事') || !g.projects.pass.started; g.closePanel();
+    // 魄力、人望到了 → 大夥推你
+    p.mp = Math.max(p.mp, 10); p.renown = Math.max(p.renown, 10); g.checkElection(); res.pending = g.electionPending();
+    H.setTime(760); g.openTalk(g.npcs.by.lu); res.ask = /村長/.test(H.panelText()); H.btn('答應下來'); g.closePanel();
+    res.title = g.titleName();
+    g.openTalk(g.npcs.by.gui); res.greet = /村長，/.test(H.panelText()); g.closePanel();
+    return res;
+  });
+  ok('崩石堵著山口：從村子走不到蘆灣村', r.blocked && r.rubbleCand, r);
+  ok('還不是村長時，榜上的新事發起不了', r.cantStart, r);
+  ok('魄力、人望都到 10：大夥推你當村長，村民改口', r.pending && r.ask && r.title === '村長' && r.greet, r);
+  await page.evaluate(() => { const g = H.g; H.tp(g.world.board.x, g.world.board.y + 1); g.openBoard(); });
+  await page.waitForTimeout(300); await shot(page, '17-board-head');
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, p = g.player, res = {}, hf = w.bldgs.home.front, lw = w.spots.luWell;
+    res.board = /開東北山口/.test(H.panelText()) && /修井台/.test(H.panelText()); g.closePanel();
+    g.openProject('pass'); H.btn('發起這件事'); res.started = g.projects.pass.started;
+    // 魯生收的石頭也算進山口
+    g.rel.lu.needDay = 0; p.inv = { '石': 2 }; g.deliver(g.npcs.by.lu); res.luStone = g.projects.pass['石'];
+    p.inv = { '木': 4, '石': 4, '草': 2 }; const mp0 = p.mp;
+    g.openProject('pass'); for (let k = 0; k < 12; k++) { H.btn('交一份木') || H.btn('交一份石') || H.btn('交一份草'); } g.closePanel();
+    res.done = g.projects.pass.done; res.mp = p.mp - mp0; res.open = w.passOpen;
+    res.rubble = w.pass.tiles.filter((i) => w.t[i] === H.D.T.RUBBLE).length;
+    res.reach = !!w.pathPlayer(hf.x, hf.y, lw.x, lw.y);
+    // 走進山谷
+    const m0 = p.mp, o = w.pass.outer; H.tp(o.x, o.y); const path = w.pathPlayer(p.x, p.y, lw.x, lw.y);
+    for (const s of path) { p.x = s.x; p.y = s.y; g.onTile(); }
+    res.luwan = { found: g.flags.luwan, mp: p.mp - m0 };
+    // 井台
+    g.openProject('well'); H.btn('發起這件事'); p.inv = { '石': 3, '木': 1 }; for (let k = 0; k < 4; k++) { H.btn('交一份石') || H.btn('交一份木'); } g.closePanel();
+    const wn = w.nodes.find((n) => n.id === 'water:well'); res.well = { done: g.projects.well.done, per: w.perOf(wn, g.day) };
+    return res;
+  });
+  ok('村長在榜上看得到「修井台」「開東北山口」，可以發起', r.board && r.started, r);
+  ok('交給魯生的石頭算進山口工程', r.luStone === 2, r.luStone);
+  ok('湊齊材料：坍石清掉、山口打通、魄力 +4', r.done && r.open && r.rubble === 0 && r.mp === 4, r);
+  ok('打通後從村子走得到蘆灣村；頭一回走進去魄力 +2', r.reach && r.luwan.found && r.luwan.mp === 2, r);
+  ok('井台砌好：井每天多汲兩桶', r.well.done && r.well.per === 6, r.well);
+  r = await page.evaluate(() => {
+    const g = H.g, N = g.npcs, p = g.player, res = {};
+    H.setTime(760); p.inv = { '骨': 2, '皮': 3, '米': 3 }; p.weapon = '刀'; p.armor = false;
+    for (const id of ['ge', 'hu', 'xian']) { g.rel[id].needDay = 0; g.deliver(N.by[id]); }
+    res.weapon = p.weapon; res.armor = p.armor; res.inv = p.inv;
+    // 魯生削木棍
+    p.weapon = '拳'; p.inv = { '木': 2 }; g.openTalk(N.by.lu); H.btn('請魯生削一根木棍'); g.closePanel(); res.club = p.weapon;
+    p.weapon = '獵刀';
+    // 蘆灣村的人照自己的作息過日子
+    N.stuck = 0; const pos0 = ['ge', 'hu', 'xian'].map((id) => N.by[id].inside || N.by[id].x + ',' + N.by[id].y); H.sim(120);
+    res.moved = ['ge', 'hu', 'xian'].map((id) => N.by[id].inside || N.by[id].x + ',' + N.by[id].y).some((s, k) => s !== pos0[k]); res.stuck = N.stuck;
+    return res;
+  });
+  ok('石虎送獵刀、阿線縫皮襖、葛老收米', r.weapon === '獵刀' && r.armor && !r.inv['骨'] && !r.inv['皮'] && !r.inv['米'], r);
+  ok('魯生削一根木棍（木 ×2）', r.club === '棍', r.club);
+  ok('蘆灣村的人照作息走動，沒人卡住', r.moved && r.stuck === 0, r);
+  await page.evaluate(() => { const g = H.g, v = g.world.valley; H.setTime(780); g.npcs.placeAll(g.day, g.min); H.tp(v.x - 2, v.y + 3); });
+  await page.waitForTimeout(600); await shot(page, '18-luwan');
+  await page.evaluate(() => { const g = H.g, o = H.openGround(4); g.beastsOn = true; g.beasts.list = []; H.setTime(720); H.tp(o.x, o.y); for (const [t, dx, dy] of [['鹿', 3, -2], ['兔', -3, 1], ['牛', 2, 3], ['羊', -2, -3], ['豬', 4, 1]]) g.beasts.spawn(t, o.x + dx, o.y + dy); });
+  await page.waitForTimeout(700); await shot(page, '19-beasts');
+  await page.evaluate(() => { const g = H.g; g.beasts.list = []; g.beastsOn = false; });
+
   // ---------- 10. 存檔、重開、讀檔 ----------
-  const snap = await page.evaluate(() => { const g = H.g; g.player.inv = { '木': 4, '魚': 1 }; g.save(); return { day: g.day, min: Math.floor(g.min), inv: g.player.inv, built: g.world.novaBuilt, tao: g.flags.taoJoined, fam: g.rel.ahe.fam, explored: g.world.explored.reduce((a, b) => a + b, 0), courage: g.player.courage }; });
+  const snap = await page.evaluate(() => { const g = H.g; g.player.inv = { '木': 4, '魚': 1 }; g.save(); return { day: g.day, min: Math.floor(g.min), inv: g.player.inv, built: g.world.novaBuilt, tao: g.flags.taoJoined, fam: g.rel.ahe.fam, explored: g.world.explored.reduce((a, b) => a + b, 0), courage: g.player.courage,
+    title: g.flags.title, mp: g.player.mp, weapon: g.player.weapon, armor: g.player.armor, pass: g.world.passOpen, ruin: g.world.restored.has('ruinW'), looted: !!g.flags.looted.ruinW, route: g.flags.route, well: g.world.wellFixed }; });
   await page.goto(base + '?autostart=1'); await ready(page); await page.evaluate(HELPERS);
-  r = await page.evaluate(() => { const g = H.g; return { day: g.day, min: Math.floor(g.min), inv: g.player.inv, built: g.world.novaBuilt, tao: g.flags.taoJoined, taoActive: g.npcs.by.tao.active, fam: g.rel.ahe.fam, explored: g.world.explored.reduce((a, b) => a + b, 0), courage: g.player.courage, door: g.world.at(g.world.bldgs.nova.door.x, g.world.bldgs.nova.door.y) === H.D.T.DOOR }; });
+  r = await page.evaluate(() => { const g = H.g; return { day: g.day, min: Math.floor(g.min), inv: g.player.inv, built: g.world.novaBuilt, tao: g.flags.taoJoined, taoActive: g.npcs.by.tao.active, fam: g.rel.ahe.fam, explored: g.world.explored.reduce((a, b) => a + b, 0), courage: g.player.courage, door: g.world.at(g.world.bldgs.nova.door.x, g.world.bldgs.nova.door.y) === H.D.T.DOOR,
+    title: g.flags.title, mp: g.player.mp, weapon: g.player.weapon, armor: g.player.armor, pass: g.world.passOpen, ruin: g.world.restored.has('ruinW'), looted: !!g.flags.looted.ruinW, route: g.flags.route, well: g.world.wellFixed,
+    rubble: g.world.pass.tiles.filter((i) => g.world.t[i] === H.D.T.RUBBLE).length, shards: g.world.bldgs.ruinW.shards.filter((i) => g.world.t[i] === H.D.T.SHARD).length }; });
   ok('重開後：日子、背包、情分、膽氣、走過的地方都在', r.day === snap.day && Math.abs(r.min - snap.min) <= 1 && JSON.stringify(Object.entries(r.inv).sort()) === JSON.stringify(Object.entries(snap.inv).sort()) && r.fam === snap.fam && r.explored === snap.explored && r.courage === snap.courage, { snap, r });
   ok('重開後：新屋與陶娘都在', r.built && r.door && r.tao && r.taoActive, r);
+  ok('重開後：村長、魄力、獵刀、皮襖、山口、修好的棄屋、翻過的箱子、商路、井台都在', r.title === snap.title && r.mp === snap.mp && r.weapon === snap.weapon && r.armor === snap.armor && r.pass && r.rubble === 0 && r.ruin && r.shards === 0 && r.looted && r.route && r.well, { snap, r });
+  // 第一版（地圖 v1）的存檔：南街添屋的材料、背包、人情都接得上
+  r = await page.evaluate(() => {
+    const g = H.g, hf = g.world.bldgs.home.front;
+    const old = { v: 1, mapVer: 1, day: 3, min: 600, scene: 'out', player: { x: hf.x, y: hf.y, full: 50, sta: 60, joy: 55, inv: { '木': 5, '魚': 1 }, coins: 9, renown: 4, courage: 1 },
+      rel: { ahe: { met: true, fam: 3, helped: true } }, project: { '木': 1, '石': 2, '草': 0, done: false }, flags: { teaCheap: true, tips: {}, farFirst: { north: true } }, journal: [{ d: 1, m: 400, t: '舊的見聞' }], world: { uses: {}, novaBuilt: false }, npcs: {} };
+    g.load(old);
+    return { nova: g.projects.nova, title: g.flags.title, inv: g.player.inv, coins: g.player.coins, hp: g.player.hp, mp: g.player.mp, weapon: g.player.weapon, pass: g.world.passOpen, fam: g.rel.ahe.fam, rice: g.world.bonus.rice, tea: g.flags.teaCheap };
+  });
+  ok('第一版的存檔讀得進來：南街材料、背包、人情、效果都接上，新的東西從頭開始', r.nova['木'] === 1 && r.nova['石'] === 2 && !r.nova.done && r.title === 'villager' && r.inv['木'] === 5 && r.coins === 9 && r.hp === 100 && r.mp === 0 && r.weapon === '拳' && !r.pass && r.fam === 3 && r.rice === 1 && r.tea, r);
+  await page.goto(base + '?autostart=1'); await ready(page); await page.evaluate(HELPERS);
   // 地圖版本遷移：人在海裡、牆裡也會被挪到走得到的地方，背包不清空
   r = await page.evaluate(() => {
     const g = H.g, s = g.serialize();

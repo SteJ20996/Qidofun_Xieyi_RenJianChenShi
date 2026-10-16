@@ -1,4 +1,5 @@
-// game.js —— 主迴圈、輸入、玩家、互動（說話、採集、進屋、灶床茶桌、集、井、榜）、幫忙與回報、共同建設、存檔、介面
+// game.js —— 主迴圈、輸入、玩家、互動（說話、採集、進屋、灶床茶桌、集、井、榜）、幫忙與回報、共同建設、
+// 野獸與打獵、過路貨郎、棄屋、魄力與村長、蘆灣村、存檔、介面
 (function (root) {
   'use strict';
   const U = root.U, D = root.D, T = D.T, TERR = D.TERR;
@@ -10,19 +11,25 @@
   const periodOf = (min) => { let s = PERIODS[0][1]; for (const [m, n] of PERIODS) if (min >= m) s = n; return s; };
   const hhmm = (min) => U.pad2(Math.floor(min / 60) % 24) + ':' + U.pad2(Math.floor(min % 60));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const TIP_ORDER = ['north', 'meadow', 'bamboo', 'west', 'eastwood', 'cape', 'westcreek'];
+  const TIP_ORDER = ['north', 'meadow', 'luwan', 'bamboo', 'west', 'eastwood', 'cape', 'westcreek'];
   const MARKET_OPEN = 420, MARKET_CLOSE = 1110;
+  const VILLAGE_PROJECTS = ['nova', 'well', 'pass'];
+  const RUINS = ['ruinW', 'ruinN', 'ruinS'];
+  const wRank = (w) => D.WEAPON_ORDER.indexOf(w);
+  const matText = (need) => Object.entries(need).map(([k, n]) => k + n).join('、');
 
   // 別人家裡的家具：看一眼的說明
   const FURN_TEXT = {
     home: { C: '櫃子裡收著幾件舊衣裳，和一本記帳的小冊子。', T: '桌上一盞油燈、一隻粗瓷碗。' },
-    farm: { B: '阿禾的床，被子疊得方方正正。', S: '阿禾家的灶，鍋裡還溫著一點粥。不是你家的，別動。', A: '竹簍裡裝著穀種。', T: '桌上擺著明天要帶去田裡的飯糰。', F: '水缸。' },
+    farm: { B: '床，被子疊得方方正正。', S: '別人家的灶，鍋裡還溫著一點粥。不是你家的，別動。', A: '竹簍裡裝著穀種。', T: '桌上擺著明天要帶去田裡的飯糰。', F: '水缸。' },
     tea: { K: '爐上的水咕嘟咕嘟響。', F: '大水缸，桂婆一天要挑好幾趟水。', U: '竹凳，坐上去會吱一聲。' },
     herb: { T: '桌上攤著幾張藥方。', A: '簍裡曬乾的草藥，聞起來有點苦。' },
     wood: { W: '一堆刨好的木料，有松香味。', J: '工作案，上頭放著鑿子和墨斗。' },
     inn: { T: '客人吃飯的桌子。', F: '水缸。' },
     fishhome: { B: '小舟的床，枕邊放著一捲麻繩。', S: '小舟家的灶，有股魚香。', X: '掛在牆上的漁網，有幾處補過。', T: '桌上有半碗冷飯。', F: '水缸。' },
-    pottery: { B: '陶娘的床。', P: '剛捏好的陶坯，還沒燒。', G: '一座小窯，窯口還是冷的。（陶作還沒做進來。）', T: '桌上擺著一隻歪歪的碗。', S: '陶娘家的灶。' }
+    pottery: { B: '陶娘的床。', P: '剛捏好的陶坯，還沒燒。', G: '一座小窯，窯口還是冷的。（陶作還沒做進來。）', T: '桌上擺著一隻歪歪的碗。', S: '陶娘家的灶。' },
+    hunter: { B: '石虎的床，鋪著一張狼皮。', V: '牆上繃著幾張還沒硝好的皮。', S: '灶上吊著一塊燻肉。', T: '桌上擺著磨了一半的骨箭頭。' },
+    weave: { L: '一架織機，梭子還卡在經線裡。', B: '阿線的床，被面是自己織的。', T: '桌上疊著幾匹布。' }
   };
 
   class Game {
@@ -31,10 +38,14 @@
       this.world = new root.World(this.gen);
       this.npcs = new root.Villagers(this.world);
       this.npcs.onSettled = (v) => this.onTaoSettled(v);
+      this.npcs.visitDay = (d) => this.visitDay(d);
+      this.beasts = new root.Beasts(this.world);
+      this.beastsOn = true;
       this.r = new root.Renderer($('world'), $('minimap'), this.world);
       this.keys = new Set();
       this.running = false; this.paused = false; this.panel = null; this.mapOpen = false;
       this.timeScale = 1; this.saveT = 0; this.hudT = 0; this.camSnap = true;
+      this.fx = []; this.hurtT = 0;
       this.reset();
       this.bindInput();
       this.last = performance.now();
@@ -43,18 +54,21 @@
     reset() {
       const hf = this.world.bldgs.home.front;
       this.day = 1; this.min = D.START_MIN; this.scene = 'out';
-      this.player = { x: hf.x, y: hf.y, px: hf.x, py: hf.y, fx: 0, fy: 1, path: [], prog: 0, full: 72, sta: 90, joy: 60,
-        inv: { '米': 1 }, coins: 12, renown: 0, courage: 0, wellT: -999, restT: -999 };
+      this.player = { x: hf.x, y: hf.y, px: hf.x, py: hf.y, fx: 0, fy: 1, path: [], prog: 0, hp: 100, full: 72, sta: 90, joy: 60,
+        inv: { '米': 1 }, coins: 12, renown: 0, courage: 0, mp: 0, weapon: '拳', armor: false, atkT: 0, wellT: -999, restT: -999 };
       const p = this.player;
       Object.defineProperty(p, 'rx', { get: () => this.posOf().x, configurable: true });
       Object.defineProperty(p, 'ry', { get: () => this.posOf().y, configurable: true });
       Object.defineProperty(p, 'moving', { get: () => p.path.length > 0, configurable: true });
       this.rel = {}; for (const d of D.NPCS) this.rel[d.id] = { met: false, fam: 0, chatDay: 0, needDay: 0, helped: false, houseSaid: false, helps: 0 };
-      this.project = { '木': 0, '石': 0, '草': 0, done: false };
-      this.flags = { teaCheap: false, clinicCheap: false, tips: {}, farFirst: {}, taoDue: 0, taoJoined: false, hungry: 0, warned: 0 };
+      this.projects = {};
+      for (const id in D.PROJECTS) this.projects[id] = { '木': 0, '石': 0, '草': 0, done: false, started: id === 'nova' || !!D.PROJECTS[id].ruin };
+      this.flags = { teaCheap: false, clinicCheap: false, tips: {}, farFirst: {}, taoDue: 0, taoJoined: false, hungry: 0, warned: 0,
+        title: 'villager', route: false, routeDay: 0, luwan: false, looted: {}, raidDay: -9, raidCheck: 0, electDay: 0, electAsk: 0, kills: {} };
       this.journal = [];
-      this.action = null; this.walkTarget = null; this.pending = null;
+      this.action = null; this.walkTarget = null; this.pending = null; this.fx = []; this.hurtT = 0;
     }
+    get project() { return this.projects.nova; }   // 舊名字：南街添屋
     posOf() {
       const p = this.player;
       if (!p.path.length) return { x: p.x, y: p.y };
@@ -62,19 +76,32 @@
       return { x: p.x + (n.x - p.x) * k, y: p.y + (n.y - p.y) * k };
     }
     get abs() { return this.day * 1440 + this.min; }
+    get isHead() { return this.flags.title === 'head'; }
+    titleName() { const t = D.TITLES.find((x) => x.id === this.flags.title); return t ? t.name : '村民'; }
     helped(id) { return !!(this.rel[id] && this.rel[id].helped); }
     inv(n) { return this.player.inv[n] | 0; }
     addItem(n, k) { const v = this.player.inv; v[n] = Math.max(0, (v[n] | 0) + k); }
+    isNight() { return this.min >= 1140 || this.min < 330; }
 
     // ---------- 開始、讀檔、存檔 ----------
+    freshWorld() {
+      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.beasts = new root.Beasts(this.world);
+    }
+    // 棄屋的格子（畫面上沒修好的牆畫淡一點）
+    ruinAt(i) {
+      if (!this.ruinTiles) { this.ruinTiles = new Map(); for (const id of RUINS) { const b = this.world.bldgs[id]; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.ruinTiles.set(this.world.i(x, y), id); } }
+      const id = this.ruinTiles.get(i); return !!id && !this.projects[id].done;
+    }
     newGame() {
       this.reset();
-      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.freshWorld();
       const vc = this.gen.vc;
       this.world.explore(vc.x, vc.y, 40);
       this.world.explore(this.player.x, this.player.y, D.EXPLORE_R);
-      this.npcs.list.forEach((v) => { v.active = !v.def.late; v.arriveDay = -1; });
+      this.npcs.list.forEach((v) => { v.active = !v.def.late; v.arriveDay = -1; v.away = false; });
       this.npcs.placeAll(this.day, this.min);
+      if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.applyBonus();
       this.r.refreshMap(true); this.r.camInit = false;
       this.log('第一日。你住在村南的小屋，門前的小徑彎彎曲曲通到井邊。');
@@ -86,9 +113,10 @@
     serialize() {
       const p = this.player;
       return {
-        v: 1, mapVer: D.MAP_VER, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
-        player: { x: p.x, y: p.y, fx: p.fx, fy: p.fy, full: p.full, sta: p.sta, joy: p.joy, inv: p.inv, coins: p.coins, renown: p.renown, courage: p.courage, wellT: p.wellT, restT: p.restT },
-        rel: this.rel, project: this.project, flags: this.flags, journal: this.journal.slice(-80),
+        v: 2, mapVer: D.MAP_VER, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
+        player: { x: p.x, y: p.y, fx: p.fx, fy: p.fy, hp: p.hp, full: p.full, sta: p.sta, joy: p.joy, inv: p.inv, coins: p.coins, renown: p.renown, courage: p.courage,
+          mp: p.mp, weapon: p.weapon, armor: p.armor, wellT: p.wellT, restT: p.restT },
+        rel: this.rel, projects: this.projects, project: this.projects.nova, flags: this.flags, journal: this.journal.slice(-80),
         world: this.world.toJSON(), npcs: this.npcs.toJSON()
       };
     }
@@ -99,25 +127,37 @@
     static readSave() { try { const s = localStorage.getItem(D.SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
     load(s) {
       this.reset();
-      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
+      this.freshWorld();
       const same = s.mapVer === D.MAP_VER;
       this.world.load(s.world || {}, same);
       this.day = Math.max(1, s.day | 0); this.min = U.clamp(+s.min || D.START_MIN, 0, 1439.9);
       const p = this.player, sp = s.player || {};
-      for (const k of ['full', 'sta', 'joy']) if (typeof sp[k] === 'number') p[k] = U.clamp(sp[k], 0, 100);
-      for (const k of ['coins', 'renown', 'courage']) if (typeof sp[k] === 'number') p[k] = Math.max(0, sp[k] | 0);
+      for (const k of ['hp', 'full', 'sta', 'joy']) if (typeof sp[k] === 'number') p[k] = U.clamp(sp[k], 0, 100);
+      if (p.hp <= 0) p.hp = 30;
+      for (const k of ['coins', 'renown', 'courage', 'mp']) if (typeof sp[k] === 'number') p[k] = Math.max(0, sp[k] | 0);
       if (typeof sp.wellT === 'number') p.wellT = sp.wellT; if (typeof sp.restT === 'number') p.restT = sp.restT;
+      if (D.WEAPONS[sp.weapon]) p.weapon = sp.weapon; p.armor = !!sp.armor;
       p.inv = {}; if (sp.inv) for (const k of D.ITEMS) if (sp.inv[k] > 0) p.inv[k] = sp.inv[k] | 0;   // 不認得的東西不帶，認得的一件不少
       p.fx = sp.fx | 0; p.fy = sp.fy | 0 || 1;
       if (s.rel) for (const id in this.rel) if (s.rel[id]) Object.assign(this.rel[id], s.rel[id]);
-      if (s.project) for (const k of ['木', '石', '草']) this.project[k] = Math.max(0, s.project[k] | 0);
-      this.project.done = !!(s.project && s.project.done) || this.world.novaBuilt;
-      if (this.project.done && !this.world.novaBuilt) this.world.buildNova();
+      // 共同建設：舊存檔只有南街添屋（project）
+      const sps = s.projects || (s.project ? { nova: s.project } : {});
+      for (const id in this.projects) {
+        const o = sps[id]; if (!o) continue;
+        for (const m of D.MATS) this.projects[id][m] = Math.max(0, o[m] | 0);
+        this.projects[id].done = !!o.done; if (o.started) this.projects[id].started = true;
+      }
+      if (this.world.novaBuilt) this.projects.nova.done = true;
+      if (this.projects.nova.done && !this.world.novaBuilt) this.world.buildNova();
+      if (this.projects.pass.done) this.world.openPass();
+      if (this.projects.well.done) this.world.wellFixed = true;
+      for (const id of RUINS) if (this.projects[id].done) this.world.restoreRuin(id);
       if (s.flags) Object.assign(this.flags, s.flags);
-      this.flags.tips = this.flags.tips || {}; this.flags.farFirst = this.flags.farFirst || {};
+      for (const k of ['tips', 'farFirst', 'looted', 'kills']) this.flags[k] = this.flags[k] || {};
+      if (!this.flags.title) this.flags.title = 'villager';
       this.journal = Array.isArray(s.journal) ? s.journal.slice(-80) : [];
       this.npcs.load(s.npcs);
-      if (this.flags.taoJoined || (this.project.done && !this.flags.taoDue)) this.npcs.by.tao.active = true;
+      if (this.flags.taoJoined || (this.projects.nova.done && !this.flags.taoDue)) this.npcs.by.tao.active = true;
       // 人放回去：屋不在了、站在牆裡海裡，都挪到走得到的地方
       this.scene = s.scene || 'out';
       if (this.scene !== 'out' && (!this.world.bldgs[this.scene] || !this.world.isOpen(this.scene))) this.scene = 'out';
@@ -134,6 +174,7 @@
       if (this.scene === 'out') this.world.explore(x, y, D.EXPLORE_R);
       this.applyBonus();
       this.npcs.placeAll(this.day, this.min);
+      if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.r.refreshMap(true); this.r.camInit = false;
       this.start();
     }
@@ -155,19 +196,29 @@
       const gm = dt * D.MIN_PER_SEC;
       this.tickTime(gm);
       this.movePlayer(dt);
+      const p = this.player;
+      p.atkT = Math.max(0, p.atkT - dt); this.hurtT = Math.max(0, this.hurtT - dt);
+      if (this.beastsOn) this.beasts.update(dt, this);
+      if (this.keys.has('KeyE') && this.scene === 'out' && p.atkT <= 0 && !this.panel) { const b = this.beastNear(); if (b) this.attack(b); }   // 按住 E 連著打
+      for (const f of this.fx) f.t += dt;
+      this.fx = this.fx.filter((f) => f.t < 0.9);
       if (this.action) {
         this.action.t += dt;
         if (this.action.t >= this.action.dur) { const a = this.action; this.action = null; this.finishGather(a.node); }
       }
     }
-    // 時間往前走 gm 遊戲分鐘：村民、數值、換日、夜深
+    // 時間往前走 gm 遊戲分鐘：村民、數值、換日、夜深、野豬、陶娘的船
     tickTime(gm) {
+      const before = this.min;
       this.min += gm;
       if (this.min >= 1440) { this.min -= 1440; this.day++; this.onNewDay(); }
       this.npcs.update(gm, this.day, this.min);
       this.drift(gm);
       if (this.flags.taoDue && this.abs >= this.flags.taoDue) { this.flags.taoDue = 0; this.npcs.arrive(this.npcs.by.tao, this.day); this.toast('渡口靠了一艘小船，陶娘提著包袱上岸了。'); }
       const tao = this.npcs.by.tao; if (tao.active && !this.flags.taoJoined && tao.inside === 'nova') this.onTaoSettled();
+      if (this.flags.raidCheck !== this.day && this.min >= 300 && this.min < 600) this.maybeRaid();
+      if (this.min >= 600 && before < 600) this.raidTimeout();
+      if (this.min >= 1140 && before < 1140 && this.beastsOn) this.beasts.populate(this.player, true);   // 入夜：狼多了
       if (this.min >= 90 && this.min < 300 && !this.sleeping) this.collapse();
     }
     passTime(minutes) {   // 歇息、喝茶、煮飯：一分鐘一分鐘快轉
@@ -177,18 +228,20 @@
       const p = this.player, night = this.min >= 1320 || this.min < 300;
       p.full -= 0.065 * gm;
       if (p.full <= 0) { p.full = 0; p.sta -= 0.05 * gm; }
+      if (p.full > 40) p.hp += 0.03 * gm;   // 吃飽了，傷慢慢好
       let dj = 0;
       if (p.full < 20 || p.sta < 15) dj -= 0.03;
       if (night && this.scene === 'out') dj -= 0.03;
       if (p.full > 60 && p.sta > 40 && !night) dj += 0.008;
       p.joy += dj * gm;
-      p.full = U.clamp(p.full, 0, 100); p.sta = U.clamp(p.sta, 0, 100); p.joy = U.clamp(p.joy, 0, 100);
+      p.hp = U.clamp(p.hp, 0, 100); p.full = U.clamp(p.full, 0, 100); p.sta = U.clamp(p.sta, 0, 100); p.joy = U.clamp(p.joy, 0, 100);
       if (p.full < 25 && this.flags.hungry !== this.day) { this.flags.hungry = this.day; this.toast('肚子有點餓了。回家用灶煮飯，或到集上買點吃的。', 5000); }
       if (this.min >= 1320 && this.flags.warned !== this.day && this.scene === 'out') { this.flags.warned = this.day; this.toast('夜深了，該回家睡了。', 4000); }
     }
     onNewDay() {
       const rain = this.raining(true);
-      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。'));
+      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。') + (this.visitDay(this.day) ? '今天貨郎老范的船會來。' : ''));
+      if (this.beastsOn) { this.beasts.dawn(this.player); this.beasts.populate(this.player, false); }
     }
     // 熬過半夜：迷迷糊糊走回家睡到早上
     collapse() {
@@ -210,6 +263,11 @@
       if (r > 0.22) return false;
       const from = 300 + (U.hash2(this.day, 12, 2026) % 600), len = 240 + (U.hash2(this.day, 13, 2026) % 600);
       return forLog ? true : this.min >= from && this.min < from + len;
+    }
+    // 過路貨郎哪幾天來：商路開之前每五天一回（第二天起），開了之後每三天
+    visitDay(day) {
+      if (this.flags.route) return day > this.flags.routeDay && (day - this.flags.routeDay) % 3 === 0;
+      return day >= 2 && (day - 2) % 5 === 0;
     }
 
     // ---------- 玩家移動 ----------
@@ -255,13 +313,22 @@
     }
     onTile() {
       const p = this.player;
-      if (this.scene === 'out') { this.world.stepOn(p.x, p.y); this.world.explore(p.x, p.y, D.EXPLORE_R); return false; }
+      if (this.scene === 'out') {
+        this.world.stepOn(p.x, p.y); this.world.explore(p.x, p.y, D.EXPLORE_R);
+        if (!this.flags.luwan && this.world.inValley(p.x, p.y)) this.discoverLuwan();
+        return false;
+      }
       if (this.interior().cell(p.x, p.y) === 'D') { this.exitBuilding(); return true; }
       return false;
     }
     cancelMove() { const p = this.player; p.path = p.path.length ? [p.path[0]] : []; this.pending = null; this.walkTarget = null; }
 
     // ---------- 互動 ----------
+    beastNear() {
+      const p = this.player; let best = null, bd = 9;
+      for (const b of this.beasts.list) { if (b.dead) continue; const d = Math.hypot(this.beasts.rx(b) - p.x, this.beasts.ry(b) - p.y); if (U.cheb(b.x, b.y, p.x, p.y) <= 1 && d < bd) { bd = d; best = b; } }
+      return best;
+    }
     // 附近能做的事（面對的那一格優先）
     candidates() {
       const p = this.player, out = [], seen = new Set();
@@ -270,20 +337,27 @@
       const dist = (x, y) => (x === fx && y === fy ? 0 : 1);
       if (this.scene === 'out') {
         const W = this.world;
+        const b = this.beastNear();
+        if (b) add({ type: 'beast', id: 'b' + b.id, b, label: '打' + b.def.name + '（' + p.weapon + '）', pri: -1 });
         for (const v of this.npcs.list) {
-          if (!v.active || v.inside) continue;
+          if (!v.here || v.inside) continue;
           if (U.cheb(v.x, v.y, p.x, p.y) <= 1 || Math.hypot(v.rx - p.x, v.ry - p.y) < 1.6) add({ type: 'npc', id: v.id, v, label: '和' + v.name + '說話', pri: 0 });
         }
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
           const x = p.x + dx, y = p.y + dy, k = W.at(x, y), pri = dist(x, y);
-          const b = W.bldgAtDoor(x, y);
-          if (b && (dx || dy) && W.isOpen(b)) add({ type: 'door', id: b, label: '進' + (b === 'nova' ? '陶娘家' : D.BLDGS[b].name), pri: pri + 0.5 });
+          const bd = W.bldgAtDoor(x, y);
+          if (bd && (dx || dy) && W.isOpen(bd)) {
+            add({ type: 'door', id: bd, label: '進' + this.bldgName(bd), pri: pri + 0.5 });
+            if (D.BLDGS[bd].ruin && !this.projects[bd].done) add({ type: 'project', id: bd, label: '修繕棄屋（' + matText(D.PROJECTS[bd].need) + '）', pri: pri + 0.6 });
+          }
           const n = W.nodeOf(x, y);
           if (n && n.kind !== 'water') add({ type: 'gather', id: n.id, node: n, label: D.GATHER[n.kind].verb + '（今天還能 ' + W.leftOf(n, this.day) + ' 回）', pri: pri + 1 });
-          if (k === T.WELL) add({ type: 'well', id: 'well', label: '到井邊', pri: pri + 1 });
+          if (n && n.kind === 'rice' && this.inv('骨粉') > 0 && !((this.world.fert[n.id] || 0) > this.day)) add({ type: 'fert', id: n.id, node: n, label: '給這片田撒骨粉（今明兩天多收一回）', pri: pri + 1.2 });
+          if (k === T.WELL) add({ type: 'well', id: 'well', node: n, label: '到井邊', pri: pri + 1 });
           if (k === T.BOARD) add({ type: 'board', id: 'board', label: '看榜', pri: pri + 1 });
-          if (k === T.PLOT) add({ type: 'board', id: 'board', label: '看南街的工地', pri: pri + 1 });
+          if (k === T.PLOT) add({ type: 'project', id: 'nova', label: '看南街的工地', pri: pri + 1 });
           if (k === T.STALL) add({ type: 'market', id: 'market', label: '逛集', pri: pri + 1 });
+          if (k === T.RUBBLE) add({ type: 'rubble', id: 'rubble', label: '看崩下來的山石', pri: pri + 1 });
         }
       } else {
         const it = this.interior();
@@ -294,17 +368,20 @@
       out.sort((a, b) => a.pri - b.pri);
       return out;
     }
+    bldgName(id) { return id === 'nova' ? '陶娘家' : (D.BLDGS[id].ruin && this.projects[id] && this.projects[id].done) ? D.BLDGS[id].name.replace('棄屋', '歇腳屋') : D.BLDGS[id].name; }
     furnLabel(code) {
       const it = D.BLDGS[this.scene].interior, ch = D.FURN[code].ch;
-      if (it === 'home' && code === 'B') return '上床歇息'; if (it === 'home' && code === 'S') return '用灶煮飯';
+      if (it === 'home' && code === 'B') return '上床歇息'; if (it === 'home' && code === 'S') return '用灶煮飯'; if (it === 'home' && code === 'Q') return '用臼研骨粉';
       if (it === 'tea' && code === 'Y') return '坐下喝茶'; if (it === 'herb' && code === 'H') return '請青嵐看看'; if (it === 'herb' && code === 'R') return '在榻上躺一會兒';
       if (it === 'inn' && code === 'B') return '住店歇腳';
+      if (it === 'ruin' && code === 'O') return '翻翻舊箱子'; if (it === 'ruin' && code === 'B') return this.projects[this.scene].done ? '上床歇腳' : '看看塌了的床';
       return '看看' + ch;
     }
     pressE() {
       if (!this.running || this.paused) return;
       if (this.panel) { if (this.panel.chooser) this.panel.spec.buttons[0].act(); return; }
       if (this.action) return;
+      if (this.scene === 'out') { const b = this.beastNear(); if (b) return this.attack(b); }   // 野獸在身邊：先打
       const c = this.candidates();
       if (!c.length) { this.toast(this.scene === 'out' ? '附近沒有能做的事。走近村民、門、林子或井再按 E。' : '附近沒有東西。走到門口就能出去。'); return; }
       if (c.length === 1) return this.act(c[0]);
@@ -318,9 +395,13 @@
         case 'npc': return this.openTalk(c.v);
         case 'door': return this.enter(c.id);
         case 'gather': return this.startGather(c.node);
-        case 'well': return this.openWell();
-        case 'board': return this.openProject();
+        case 'fert': return this.fertilize(c.node);
+        case 'well': return this.openWell(c.node);
+        case 'board': return this.openBoard();
+        case 'project': return this.openProject(c.id);
         case 'market': return this.openMarket();
+        case 'rubble': return this.openRubble();
+        case 'beast': return this.attack(c.b);
         case 'exit': return this.exitBuilding();
         case 'furn': return this.openFurn(c.f);
       }
@@ -333,23 +414,24 @@
       if (this.scene === 'out') {
         const W = this.world;
         let target = null;
-        for (const v of this.npcs.list) if (v.active && !v.inside && Math.hypot(v.rx - fx, v.ry - fy) < 0.75) target = { type: 'npc', v, id: v.id };
+        for (const b of this.beasts.list) if (!b.dead && Math.hypot(this.beasts.rx(b) - fx, this.beasts.ry(b) - fy) < 0.75) target = { type: 'beast', b };
+        for (const v of this.npcs.list) if (v.here && !v.inside && Math.hypot(v.rx - fx, v.ry - fy) < 0.75) target = { type: 'npc', v, id: v.id };
         if (!target) {
           const k = W.at(tx, ty), b = W.bldgAtDoor(tx, ty), n = W.nodeOf(tx, ty);
           if (b && W.isOpen(b)) target = { type: 'door', id: b };
-          else if (n && n.kind === 'water') target = { type: 'well' };
+          else if (n && n.kind === 'water') target = { type: 'well', node: n };
           else if (n) target = { type: 'gather', node: n, id: n.id };
-          else if (k === T.WELL) target = { type: 'well' };
-          else if (k === T.BOARD || k === T.PLOT) target = { type: 'board' };
+          else if (k === T.BOARD) target = { type: 'board' };
+          else if (k === T.PLOT) target = { type: 'project', id: 'nova' };
           else if (k === T.STALL) target = { type: 'market' };
+          else if (k === T.RUBBLE) target = { type: 'rubble' };
         }
         if (target) {
-          const tgt = target.v ? { x: target.v.x, y: target.v.y } : target.node && TERR[W.at(target.node.x, target.node.y)].walk ? null : { x: tx, y: ty };
-          let path;
-          if (!tgt) path = W.pathPlayer(p.x, p.y, tx, ty);
-          else path = W.pathNextTo(p.x, p.y, tgt.x, tgt.y);
+          if (target.type === 'beast' && U.cheb(target.b.x, target.b.y, p.x, p.y) <= 1) return this.attack(target.b);
+          const tgt = target.v ? { x: target.v.x, y: target.v.y } : target.b ? { x: target.b.x, y: target.b.y } : target.node && TERR[W.at(target.node.x, target.node.y)].walk ? null : { x: tx, y: ty };
+          const path = tgt ? W.pathNextTo(p.x, p.y, tgt.x, tgt.y) : W.pathPlayer(p.x, p.y, tx, ty);
           if (!path) { this.toast('那裡走不過去。'); return; }
-          this.walk(path, target, target.v ? 0 : 0);
+          this.walk(path, target);
           return;
         }
         if (!W.walk(tx, ty)) { this.toast(D.isWater(W.at(tx, ty)) ? '那是水，過不去。找找看橋。' : '那裡走不過去。'); return; }
@@ -372,10 +454,8 @@
       const keep = p.path.length ? [p.path[0]] : [];
       // 正走到一半：先把這一步走完，再接新的路（新路從那一格起算）
       if (keep.length) {
-        const from = keep[0];
-        let np;
-        if (this.scene === 'out') { const last = path.length ? path[path.length - 1] : { x: p.x, y: p.y }; np = this.world.pathPlayer(from.x, from.y, last.x, last.y) || []; }
-        else { const last = path.length ? path[path.length - 1] : { x: p.x, y: p.y }; np = this.interiorPathFrom(from.x, from.y, last.x, last.y, false) || []; }
+        const from = keep[0], last = path.length ? path[path.length - 1] : { x: p.x, y: p.y };
+        const np = this.scene === 'out' ? (this.world.pathPlayer(from.x, from.y, last.x, last.y) || []) : (this.interiorPathFrom(from.x, from.y, last.x, last.y, false) || []);
         p.path = keep.concat(np);
       } else p.path = path.slice();
       this.pending = target; this.walkTarget = p.path.length ? p.path[p.path.length - 1] : null;
@@ -383,12 +463,15 @@
     }
     arrive(t) {
       const p = this.player;
-      if (t.type === 'npc') {
-        const v = t.v, near = this.scene === 'out' ? (!v.inside && U.cheb(v.x, v.y, p.x, p.y) <= 1) : this.occupants(this.scene).some((o) => o.v === v && U.cheb(o.x, o.y, p.x, p.y) <= 1);
-        if (near) return this.openTalk(v);
+      if (t.type === 'npc' || t.type === 'beast') {
+        const v = t.v, b = t.b;
+        const near = b ? (!b.dead && U.cheb(b.x, b.y, p.x, p.y) <= 1)
+          : this.scene === 'out' ? (v.here && !v.inside && U.cheb(v.x, v.y, p.x, p.y) <= 1) : this.occupants(this.scene).some((o) => o.v === v && U.cheb(o.x, o.y, p.x, p.y) <= 1);
+        if (near) return b ? this.attack(b) : this.openTalk(v);
         t.tries = (t.tries || 0) + 1;
-        if (t.tries < 4 && this.scene === 'out' && !v.inside) { const path = this.world.pathNextTo(p.x, p.y, v.x, v.y); if (path) return this.walk(path, t); }
-        return this.toast(v.name + '走遠了。');
+        const tx = b ? b.x : v.x, ty = b ? b.y : v.y;
+        if (t.tries < 4 && this.scene === 'out' && (b ? !b.dead : (v.here && !v.inside))) { const path = this.world.pathNextTo(p.x, p.y, tx, ty); if (path) return this.walk(path, t); }
+        return this.toast(b ? b.def.name + '跑遠了。' : v.name + '走遠了。');
       }
       this.act(t);
     }
@@ -418,8 +501,8 @@
       if (!this.world.isOpen(id)) return;
       this.enterScene(id, false);
       const occ = this.occupants(id);
-      const who = occ.length ? occ.map((o) => o.v.name).join('、') + '在屋裡。' : '屋裡沒人。';
-      if (id !== 'home') this.toast((id === 'nova' ? '陶娘家' : D.BLDGS[id].name) + '。' + who, 2600);
+      const who = D.BLDGS[id].ruin ? (this.projects[id].done ? '修好的小屋，能歇腳。' : '屋裡積滿了塵，沒人住很久了。') : occ.length ? occ.map((o) => o.v.name).join('、') + '在屋裡。' : '屋裡沒人。';
+      if (id !== 'home') this.toast(this.bldgName(id) + '。' + who, 2600);
     }
     enterScene(id, toBed) {
       const p = this.player, it = this.world.interiors[D.BLDGS[id].interior];
@@ -438,14 +521,14 @@
     }
     // 屋裡有誰、坐在哪：主人坐自己的位子，客人依序坐
     occupants(id) {
-      const it = this.world.interiors[D.BLDGS[id].interior], list = this.npcs.list.filter((v) => v.active && v.inside === id);
+      const it = this.world.interiors[D.BLDGS[id].interior], list = this.npcs.list.filter((v) => v.here && v.inside === id);
       list.sort((a, b) => (a.home === id ? -1 : 0) - (b.home === id ? -1 : 0) || a.k - b.k);
       return list.map((v, k) => { const s = it.seats[k % it.seats.length]; return { v, x: s.x, y: s.y }; });
     }
     litHouses() {
       const out = new Set();
       if (this.min < 1050 && this.min > 330) return out;
-      for (const v of this.npcs.list) if (v.active && v.inside && !(v.block && v.block.talk === 'sleep')) out.add(v.inside);
+      for (const v of this.npcs.list) if (v.here && v.inside && !(v.block && v.block.talk === 'sleep')) out.add(v.inside);
       if (this.min >= 1050 && this.min < 1290) out.add('tea');
       return out;
     }
@@ -453,7 +536,7 @@
     // ---------- 採集 ----------
     startGather(node) {
       const p = this.player, g = D.GATHER[node.kind], left = this.world.leftOf(node, this.day);
-      if (!left) return this.toast(g.empty, 3200);
+      if (!left) return this.toast(node.kind === 'rice' && this.world.raided && this.world.raided.node === node.id ? '田被野豬拱壞了，今天收不了多少。' : g.empty, 3200);
       if (p.sta < g.sta) return this.toast('力氣不夠了（' + g.verb + '要 ' + g.sta + ' 點力）。回家歇歇、喝口井水，或到茶肆坐坐。', 4200);
       this.cancelMove(); p.path = [];
       this.action = { node, t: 0, dur: g.secs };
@@ -475,45 +558,171 @@
       }
       this.toast(msg, 2600);
     }
+    fertilize(node) {
+      if (this.inv('骨粉') < 1) return;
+      this.addItem('骨粉', -1);
+      this.world.fert[node.id] = this.day + 1;
+      this.toast('骨粉撒進田裡了。這片田今明兩天多收一回米。', 3000);
+    }
+
+    // ---------- 打獵 ----------
+    attack(b) {
+      const p = this.player;
+      if (!b || b.dead || p.atkT > 0) return;
+      p.atkT = 0.45;
+      const dmg = D.WEAPONS[p.weapon] || 2;
+      b.hp -= dmg; b.hitT = 0.3; b.provoked = 14;
+      p.fx = Math.sign(b.x - p.x); p.fy = Math.sign(b.y - p.y);
+      this.fx.push({ x: b.x, y: b.y, text: '−' + dmg, color: '#1c1a17', t: 0 });
+      if (b.raid && !b.fleeing) this.driveRaider(b);
+      if (b.hp <= 0) this.kill(b);
+    }
+    kill(b) {
+      b.dead = 0.0001; this.beasts.kills++;
+      const got = [];
+      for (const [k, n] of Object.entries(b.def.loot)) { this.addItem(k, n); got.push(k + ' ×' + n); }
+      const first = !this.flags.kills[b.type]; this.flags.kills[b.type] = (this.flags.kills[b.type] | 0) + 1;
+      if (first && b.def.dmg >= 9) this.log('頭一回獵到' + b.def.name + '。');
+      this.toast('獵到一隻' + b.def.name + '：' + got.join('、'), 2800);
+    }
+    hurt(dmg, b) {
+      const p = this.player;
+      const d = Math.round(dmg * (p.armor ? D.ARMOR_CUT : 1));
+      p.hp = Math.max(0, p.hp - d); this.hurtT = 0.45;
+      this.fx.push({ x: p.x, y: p.y, text: '−' + d, color: '#b4392a', t: 0 });
+      if (this.action) this.action = null;
+      if (!this.lastBite || performance.now() - this.lastBite > 4000) { this.lastBite = performance.now(); this.toast(b.def.name + '撲上來咬了你一口！（命 −' + d + '）快打牠，或拔腿跑。', 2600); }
+      if (p.hp <= 0) this.faint(b);
+    }
+    // 命用完：昏倒，醒來在自家床上
+    faint(b) {
+      const p = this.player;
+      this.closePanel(); this.closeMap(); this.cancelMove(); p.path = []; this.action = null;
+      this.sleeping = true; this.passTime(180); this.sleeping = false;
+      if (this.min >= 1320 || this.min < 360) { if (this.min >= 360) { this.min = 1440; this.day++; this.onNewDay(); } this.min = 420; }
+      this.enterScene('home', true);
+      p.hp = 35; p.sta = Math.max(p.sta, 40); p.joy = Math.max(0, p.joy - 10);
+      for (const o of this.beasts.list) o.provoked = 0;
+      this.npcs.placeAll(this.day, this.min);
+      this.log('被' + b.def.name + '咬傷，昏了過去。醒來時躺在自家床上，聽說是青嵐路過，把你揹了回來。');
+      this.toast('你昏倒了，醒來已經在家裡。命 35。去草堂讓青嵐看看，或吃點熱的。', 5500);
+      this.save();
+    }
+    // 野豬拱田：清早有時候會來；十點前趕跑牠，田就保住了
+    maybeRaid() {
+      this.flags.raidCheck = this.day;
+      if (!this.beastsOn || this.day < 3 || this.day - this.flags.raidDay < 4 || U.rand2(this.day, 31, 7) > 0.55) return;
+      const fields = this.world.nodes.filter((n) => n.kind === 'rice' && !n.region);
+      const f = fields[U.hash2(this.day, 32, 7) % fields.length];
+      this.flags.raidDay = this.day;
+      this.beasts.raid(f, this.day);
+      this.world.raided = { node: f.id, day: this.day };
+      this.log('天還沒亮，一頭野豬闖進了村西的田。');
+      this.toast('有野豬闖進了村西的田！十點前把牠趕走，田就保得住。', 6000);
+    }
+    driveRaider(b) {
+      b.fleeing = true; b.provoked = 0;
+      if (this.world.raided && this.world.raided.node === b.raid) this.world.raided = null;
+      this.player.renown++; this.rel.ahe.fam++;
+      this.gainMP(D.MP.raid, '把拱田的野豬趕出了村子');
+    }
+    raidTimeout() {
+      const b = this.beasts.raider();
+      if (!b || b.fleeing) return;
+      b.dead = 1;
+      this.log('阿禾拿著鋤頭把野豬趕走了，可惜田被拱壞了一角，今天少收兩回米。');
+      if (this.scene === 'out' && Math.hypot(this.player.x - b.x, this.player.y - b.y) < 30) this.toast('阿禾把野豬趕走了，田被拱壞了一角。', 3500);
+    }
+
+    // ---------- 魄力與村長 ----------
+    gainMP(n, why) {
+      this.player.mp += n;
+      this.log(why + '。魄力 +' + n + '。');
+      this.toast(why + '。魄力 +' + n, 3600);
+      this.checkElection();
+    }
+    checkElection() {
+      const p = this.player, need = D.TITLES[1];
+      if (this.flags.title !== 'villager' || this.flags.electDay || p.mp < need.mp || p.renown < need.renown) return;
+      this.flags.electDay = this.day;
+      this.log('村裡的人在井邊商量著什麼，看見你就笑。');
+      this.toast('村裡的人好像在商量什麼。去井邊的榜看看，或找魯生聊聊。', 5000);
+    }
+    electionPending() { return this.flags.title === 'villager' && !!this.flags.electDay && this.flags.electAsk !== this.day; }
+    openElection(then) {
+      this.openPanel(() => ({
+        title: '大夥的意思', glyph: '長', glyphInk: '#b4392a', sub: '井邊',
+        body: '<p class="say">魯生代大夥開口：「南街的屋、山上的事、拱田的豬，哪一樣不是你帶的頭？大夥商量過了，想推你當村長。往後村裡的事，你說了算，也得你擔著。」</p>' +
+          '<p class="meta">當上村長之後，可以在榜上發起新的村中事（修井台、開東北山口……），村裡的人也會改口叫你村長。</p>',
+        buttons: [
+          { label: '答應下來', primary: true, act: () => { this.flags.title = 'head'; this.log('大夥推你當了村長。'); this.toast('你當上了村長。榜上可以發起新的村中事了。', 5000); this.closePanel(); this.save(); if (then) then(); } },
+          { label: '再想想', act: () => { this.flags.electAsk = this.day; this.closePanel(); this.toast('大夥說不急，明天再問你。', 2600); } }
+        ]
+      }));
+    }
+    discoverLuwan() {
+      this.flags.luwan = true;
+      this.world.explore(this.world.valley.x, this.world.valley.y, 18);
+      this.log('翻過東北山口，走進了蘆灣村。山那邊原來還有一個村子。');
+      this.gainMP(D.MP.luwan, '頭一個走進了蘆灣村');
+    }
+    openRubble() {
+      this.openPanel(() => ({
+        title: '東北山口', glyph: '坍', glyphInk: '#4a3f36',
+        body: '<p>山口被崩下來的石頭堵死了。石縫裡長著草，看得出很久沒人走過。石頭那邊隱約聽得到雞叫。</p>' +
+          (this.projects.pass.started ? '<p class="meta">「開東北山口」已經在榜上發起了，材料湊齊就能打通。</p>'
+            : this.isHead ? '<p class="meta">你是村長了，可以到井邊的榜上發起「開東北山口」。</p>' : '<p class="meta">要打通，得村裡的人一起動手，也得有人帶頭。等你當上村長，可以在榜上發起。</p>'),
+        buttons: [{ label: '好', act: () => this.closePanel() }]
+      }));
+    }
 
     // ---------- 說話、幫忙 ----------
     askOf(v) {
-      if (!v.active || (v.block && v.block.talk === 'sleep')) return null;
+      if (!v.here || (v.block && v.block.talk === 'sleep')) return null;
       const r = this.rel[v.id];
       if (r.needDay === this.day) return null;
       return r.met ? v.def.need.item : '？';
     }
     talkLine(v) {
       const t = D.TALK[v.id], r = this.rel[v.id], key = v.block ? v.block.talk : 'home';
-      if (!r.met) return t.hello[0];
-      if (this.world.novaBuilt && !r.houseSaid && v.id !== 'tao') { r.houseSaid = true; this.log(v.name + '說：「' + t.house + '」'); return t.house; }
-      if (v.moving) return t.hello[1 + (this.day + v.k) % 2];
-      return t[key] || t.hello[1 + (this.day + v.k) % 2];
+      const head = (line) => (this.isHead && !v.def.region && v.id !== 'fan' ? D.HEAD_GREET + line : line);   // 自己村裡的人改口叫村長
+      if (!r.met) return head(t.hello[0]);
+      if (this.world.novaBuilt && !r.houseSaid && v.id !== 'tao' && !v.def.region && v.id !== 'fan') { r.houseSaid = true; this.log(v.name + '說：「' + t.house + '」'); return head(t.house); }
+      return head(v.moving ? t.hello[1 + (this.day + v.k) % 2] : (t[key] || t.hello[1 + (this.day + v.k) % 2]));
     }
     openTalk(v) {
+      if (this.electionPending() && ['lu', 'gui', 'ahe'].indexOf(v.id) >= 0) return this.openElection(() => this.openTalk(v));
       const r = this.rel[v.id], first = !r.met;
       const asleep = v.block && v.block.talk === 'sleep';
       const st = { line: asleep ? '（' + v.name + '睡熟了，呼吸輕輕的。別吵醒他吧。）' : this.talkLine(v), extra: '' };
       if (!asleep && first) { r.met = true; this.log('認識了' + v.name + '：' + v.def.about); }
       this.openPanel(() => {
-        const t = D.TALK[v.id], need = v.def.need, have = this.inv(need.item), doneToday = r.needDay === this.day;
+        const t = D.TALK[v.id], need = v.def.need, have = this.inv(need.item), doneToday = r.needDay === this.day, p = this.player;
         let needText = '';
         if (!asleep) {
           if (doneToday) needText = t.done;
-          else needText = (v.id === 'lu' && this.project.done && t.needDone) ? t.needDone : (r.helped ? t.need : t.need1);
+          else needText = (v.id === 'lu' && this.projects.nova.done && t.needDone) ? t.needDone : (r.helped ? t.need : t.need1);
         }
         const body = '<p class="say">「' + esc(st.line) + '」</p>' + (st.extra ? '<p class="say">' + st.extra + '</p>' : '') +
           (needText ? '<p class="say need">「' + esc(needText) + '」</p>' : '') +
           (!asleep && !doneToday ? '<p class="meta">今天想要：<b>' + need.item + ' ×' + need.n + '</b>（你有 ' + have + '）</p>' : '') +
-          (r.helped ? '<p class="meta">幫過他之後：' + esc(v.def.helped) + '</p>' : '');
+          (r.helped ? '<p class="meta">幫過之後：' + esc(v.def.helped) + '</p>' : '');
         const btns = [];
         if (!asleep) {
           btns.push({ label: r.chatDay === this.day ? '再聊幾句' : '閒聊', act: () => { st.line = this.chat(v); st.extra = ''; } });
           btns.push({ label: '把' + need.item + ' ×' + need.n + '交給' + v.name, primary: true, disabled: doneToday || have < need.n, hint: doneToday ? '今天已經幫過了' : have < need.n ? '你的' + need.item + '不夠' : '', act: () => { const res = this.deliver(v); st.line = res.line; st.extra = res.extra || ''; } });
+          if (v.id === 'lu' && wRank(p.weapon) < wRank('棍')) btns.push({ label: '請魯生削一根木棍（木 ×2）', disabled: this.inv('木') < 2, hint: '木頭不夠', act: () => { this.addItem('木', -2); p.weapon = '棍'; st.line = '拿去，櫟木的，結實。遇到野獸別硬拚，打不過就跑。'; this.log('魯生替你削了一根木棍。'); this.toast('手上有了木棍：打一下扣五點命。'); } });
+          if (v.id === 'fan') this.peddlerButtons(btns, st);
         }
         btns.push({ label: '告辭', act: () => this.closePanel() });
         return { title: v.name, glyph: v.ch, glyphInk: v.def.ink, sub: D.famWord(r.fam) + ' · ' + (this.npcs.doing(v) || ''), body, buttons: btns };
       });
+    }
+    peddlerButtons(btns, st) {
+      const p = this.player, S = D.PEDDLER.sell;
+      if (wRank(p.weapon) < wRank('刀')) btns.push({ label: '買一把柴刀（' + S['刀'] + '文，打一下扣八點命）', disabled: p.coins < S['刀'], hint: '錢不夠', act: () => { p.coins -= S['刀']; p.weapon = '刀'; st.line = '好刀，對岸鐵匠打的。'; this.toast('手上有了柴刀。'); } });
+      btns.push({ label: '買一罐藥膏（' + S['藥膏'] + '文）', disabled: p.coins < S['藥膏'], hint: '錢不夠', act: () => { p.coins -= S['藥膏']; this.addItem('藥膏', 1); st.line = '傷口抹一點，好得快。'; } });
+      for (const m in D.PEDDLER.buy) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '給他（+' + D.PEDDLER.buy[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.PEDDLER.buy[m]; st.line = '這' + m + '不錯，我收了。'; } });
     }
     chat(v) {
       const r = this.rel[v.id], p = this.player, t = D.TALK[v.id];
@@ -527,11 +736,16 @@
     gossip() {
       const G = D.GOSSIP, list = [];
       if (!this.helped('zhou')) list.push(G.zhouNeed);
-      if (!this.project.done) list.push(G.luNeed, G.project);
+      if (!this.projects.nova.done) list.push(G.luNeed, G.project);
       if (!this.helped('ahe')) list.push(G.aheNeed);
       if (!this.helped('qing')) list.push(G.quietNeed);
-      if (this.project.done) list.push(G.built);
+      if (this.projects.nova.done) list.push(G.built);
       if (this.raining()) list.push(G.rain);
+      if (!this.flags.route) list.push(G.peddler);
+      if (RUINS.some((id) => !this.projects[id].done)) list.push(G.ruins);
+      if (!this.flags.luwan) list.push(G.luwan);
+      if (this.day >= 2) list.push(G.beasts);
+      if (this.flags.title === 'villager' && this.player.mp >= 5) list.push(G.head);
       list.push(G.north, G.west, G.meadow);
       return list[(this.day * 7 + Math.floor(this.min / 37)) % list.length];
     }
@@ -547,62 +761,110 @@
         case 'ahe': if (first) this.log('阿禾清了田溝。往後每片田每天能多收一回米。'); break;
         case 'zhou': if (first) this.log('小舟修好了漁具。'); break;
         case 'lu': {
-          const room = Math.max(0, D.PROJECT.need['石'] - this.project['石']), used = Math.min(room, need.n);
-          if (used && !this.project.done) { this.project['石'] += used; this.log('魯生送石去打地基。'); extra = '（南街工地的石頭 ' + this.project['石'] + '/' + D.PROJECT.need['石'] + '）'; this.checkProject(); }
-          else if (first) this.log('魯生收下了石頭，說要拿去修井台。');
+          // 魯生把石頭用在正在湊材料的村中事上：南街添屋優先，再來是山口、井台
+          const pid = ['nova', 'pass', 'well'].find((id) => { const pr = this.projects[id]; return pr.started && !pr.done && pr['石'] < (D.PROJECTS[id].need['石'] || 0); });
+          if (pid) {
+            const pr = this.projects[pid], used = Math.min(need.n, D.PROJECTS[pid].need['石'] - pr['石']);
+            pr['石'] += used;
+            this.log(pid === 'nova' ? '魯生送石去打地基。' : '魯生把石頭送去「' + D.PROJECTS[pid].name + '」。');
+            extra = '（' + D.PROJECTS[pid].name + '的石頭 ' + pr['石'] + '/' + D.PROJECTS[pid].need['石'] + '）';
+            this.checkDone(pid);
+          } else if (first) this.log('魯生收下了石頭，說要留著修井台。');
           break;
         }
         case 'gui': if (first) { this.flags.teaCheap = true; this.log('桂婆說往後喝茶、買茶葉都算你便宜些。'); } break;
         case 'qing': if (first) { this.flags.clinicCheap = true; this.log('青嵐說往後來草堂看身子，診金算你一半。'); } break;
         case 'yun': {
-          const id = TIP_ORDER.find((a) => !this.flags.tips[a] && !this.flags.farFirst[a]);
-          if (id) { this.flags.tips[id] = true; const a = this.world.areas[id]; line = (first ? t.thanks1 : t.thanks) + a.tip + '（全島圖上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip); }
-          else line = t.thanksNone;
+          const id = TIP_ORDER.find((a) => !this.flags.tips[a] && !this.flags.farFirst[a] && !(a === 'luwan' && this.flags.luwan));
+          if (id) {
+            this.flags.tips[id] = true;
+            const a = id === 'luwan' ? D.PLACES.luwan : this.world.areas[id];
+            line = (first ? t.thanks1 : t.thanks) + a.tip + '（全島圖上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip);
+          } else line = t.thanksNone;
           break;
         }
         case 'tao': if (first) this.log('陶娘說等窯火旺了，要燒個碗送你。'); break;
+        case 'fan': if (first) { this.flags.route = true; this.flags.routeDay = this.day; this.gainMP(D.MP.route, '幫貨郎老范開了商路，往後每三天來一回'); } break;
+        case 'ge': if (first) this.log('葛老說，往後蘆灣與咱們村就是鄰居，有事互相照應。'); break;
+        case 'hu': if (first) { if (wRank(p.weapon) < wRank('獵刀')) p.weapon = '獵刀'; this.log('石虎送了你一把舊獵刀。'); } break;
+        case 'xian': if (first) { p.armor = true; this.log('阿線替你縫了一件皮襖。'); } break;
       }
       this.applyBonus();
       this.toast('得三文 · 人望 +1 · 和' + v.name + '更熟了', 2600);
+      this.checkElection();
       this.save();
       return { line, extra };
     }
 
-    // ---------- 南街添屋 ----------
-    openProject() {
-      const pr = this.project, need = D.PROJECT.need;
+    // ---------- 共同建設：榜上的村中事、棄屋的修繕 ----------
+    openBoard() {
+      if (this.electionPending()) return this.openElection(() => this.openBoard());
+      if (!this.isHead && !this.projects.nova.done) return this.openProject('nova');   // 一開始榜上只有南街添屋
       this.openPanel(() => {
-        const rows = ['木', '石', '草'].map((m) => '<span class="mat' + (pr[m] >= need[m] ? ' full' : '') + '"><b>' + m + '</b> ' + Math.min(pr[m], need[m]) + '／' + need[m] + '</span>').join('');
-        const body = pr.done
-          ? '<p>南街的新屋已經落成。陶娘' + (this.flags.taoJoined ? '住進去了，常在門前捏陶。' : '就要搭船來了。') + '</p><div class="mats">' + rows + '</div>'
-          : '<p>魯生要在南街蓋一間屋。島外有位陶匠想搬來，屋蓋好了她就來。</p><p>材料可以分次交，交了的都記在榜上；交給魯生的石頭也算在這裡。</p><div class="mats">' + rows + '</div>';
-        const btns = pr.done ? [] : ['木', '石', '草'].map((m) => ({
-          label: '交一份' + m + '（你有 ' + this.inv(m) + '）', primary: true, disabled: pr[m] >= need[m] || this.inv(m) < 1, hint: pr[m] >= need[m] ? m + '已經夠了' : this.inv(m) < 1 ? '你沒有' + m : '',
-          act: () => this.contribute(m)
-        }));
+        const rows = VILLAGE_PROJECTS.map((id) => {
+          const pr = this.projects[id], P = D.PROJECTS[id];
+          const st = pr.done ? '已完成' : pr.started ? '湊材料中：' + D.MATS.filter((m) => P.need[m]).map((m) => m + Math.min(pr[m], P.need[m]) + '/' + P.need[m]).join('、') : P.req === 'head' && !this.isHead ? '要村長才能發起' : '還沒發起';
+          return '<li><b>' + P.name + '</b>　<span class="meta">' + st + '</span></li>';
+        }).join('');
+        const btns = VILLAGE_PROJECTS.map((id) => ({ label: '看「' + D.PROJECTS[id].name + '」', act: () => { this.closePanel(); this.openProject(id); } }));
         btns.push({ label: '離開', act: () => this.closePanel() });
-        return { title: D.PROJECT.name, glyph: '榜', glyphInk: '#5a3e2b', sub: pr.done ? '已落成' : '籌備中', body, buttons: btns };
+        return { title: '榜', glyph: '榜', glyphInk: '#5a3e2b', sub: this.isHead ? '村長 · 魄力 ' + this.player.mp : '村中事', body: '<ul class="notes">' + rows + '</ul>' + (this.isHead ? '' : '<p class="meta">榜上還有幾件事等人帶頭。魄力與人望都到 10，大夥會推你當村長。</p>'), buttons: btns };
       });
     }
-    contribute(m) {
-      const pr = this.project;
-      if (pr.done || pr[m] >= D.PROJECT.need[m] || this.inv(m) < 1) return;
+    openProject(pid) {
+      pid = pid || 'nova';
+      const P = D.PROJECTS[pid], pr = this.projects[pid];
+      this.openPanel(() => {
+        const rows = D.MATS.filter((m) => P.need[m]).map((m) => '<span class="mat' + (pr[m] >= P.need[m] ? ' full' : '') + '"><b>' + m + '</b> ' + Math.min(pr[m], P.need[m]) + '／' + P.need[m] + '</span>').join('');
+        let body;
+        if (pr.done) body = pid === 'nova' ? '<p>南街的新屋已經落成。陶娘' + (this.flags.taoJoined ? '住進去了，常在門前捏陶。' : '就要搭船來了。') + '</p>'
+          : pid === 'pass' ? '<p>東北山口打通了，一條碎石路翻過山去，那邊是蘆灣村。</p>' : pid === 'well' ? '<p>井台砌好了，汲水不再灑一半。</p>' : '<p>這間屋修好了，牆補上、門換新、屋頂鋪了新茅草，誰路過都能進來歇腳。</p>';
+        else body = '<p>' + esc(P.about) + '</p>' + (pr.started ? '<p>材料可以分次交，交了的都記著' + (pid === 'nova' || pid === 'pass' || pid === 'well' ? '；交給魯生的石頭也算在這裡' : '') + '。完成後魄力 +' + P.mp + '。</p>' : '');
+        body += '<div class="mats">' + rows + '</div>';
+        const btns = [];
+        if (!pr.done && !pr.started) {
+          btns.push({ label: '發起這件事', primary: true, disabled: P.req === 'head' && !this.isHead, hint: '當上村長才能發起', act: () => { pr.started = true; this.log('你在榜上發起了「' + P.name + '」。'); this.toast('榜上貼出了「' + P.name + '」，大夥開始湊材料。'); this.save(); } });
+        } else if (!pr.done) {
+          for (const m of D.MATS) if (P.need[m]) btns.push({ label: '交一份' + m + '（你有 ' + this.inv(m) + '）', primary: true, disabled: pr[m] >= P.need[m] || this.inv(m) < 1, hint: pr[m] >= P.need[m] ? m + '已經夠了' : this.inv(m) < 1 ? '你沒有' + m : '', act: () => this.contribute(m, pid) });
+        }
+        btns.push({ label: '離開', act: () => this.closePanel() });
+        return { title: P.name, glyph: P.ruin ? '舍' : '榜', glyphInk: '#5a3e2b', sub: pr.done ? '已完成' : pr.started ? '湊材料中' : '還沒發起', body, buttons: btns };
+      });
+    }
+    contribute(m, pid) {
+      pid = pid || 'nova';
+      const pr = this.projects[pid], P = D.PROJECTS[pid];
+      if (pr.done || !pr.started || !P.need[m] || pr[m] >= P.need[m] || this.inv(m) < 1) return;
       this.addItem(m, -1); pr[m]++; this.player.renown++;
-      this.log('你送了一份' + m + '到南街工地。');
-      this.toast(m + ' 送到工地了 · 人望 +1', 2200);
-      this.checkProject();
+      this.log(pid === 'nova' ? '你送了一份' + m + '到南街工地。' : '你為「' + P.name + '」交了一份' + m + '。');
+      this.toast(m + ' 交出去了 · 人望 +1', 2200);
+      this.checkDone(pid);
+      this.checkElection();
       this.save();
     }
-    checkProject() {
-      const pr = this.project, need = D.PROJECT.need;
-      if (pr.done || !['木', '石', '草'].every((m) => pr[m] >= need[m])) return false;
+    checkProject() { return this.checkDone('nova'); }
+    checkDone(pid) {
+      const pr = this.projects[pid], P = D.PROJECTS[pid];
+      if (pr.done || !D.MATS.every((m) => pr[m] >= (P.need[m] || 0))) return false;
       pr.done = true;
-      this.world.buildNova();
-      this.player.renown += 3;
-      this.log('南街的新屋落成了。');
-      this.toast('材料齊了！魯生領著大夥，南街立起了一間新屋。人望 +3', 5000);
-      // 陶娘搭船來：白天的話過一會兒就到，太晚了就明早
-      this.flags.taoDue = (this.min >= 1200 || this.min < 300) ? (this.min < 300 ? this.day : this.day + 1) * 1440 + 420 : this.abs + 25;
+      if (pid === 'nova') {
+        this.world.buildNova();
+        this.player.renown += 3;
+        this.log('南街的新屋落成了。');
+        this.toast('材料齊了！魯生領著大夥，南街立起了一間新屋。人望 +3', 5000);
+        // 陶娘搭船來：白天的話過一會兒就到，太晚了就明早
+        this.flags.taoDue = (this.min >= 1200 || this.min < 300) ? (this.min < 300 ? this.day : this.day + 1) * 1440 + 420 : this.abs + 25;
+      } else if (pid === 'pass') {
+        this.world.openPass(); this.player.renown += 3;
+        this.log('東北山口打通了。'); this.toast('大夥撬開坍石、鋪上碎石，東北山口打通了！翻過去就是蘆灣村。', 5000);
+      } else if (pid === 'well') {
+        this.world.wellFixed = true; this.player.renown += 2;
+        this.log('井台砌好了，井每天能多汲兩桶水。'); this.toast('井台砌好了：井每天多汲兩桶。', 4000);
+      } else if (P.ruin) {
+        this.world.restoreRuin(pid);
+        this.log('修好了' + D.BLDGS[pid].name + '，野地裡多了一處歇腳的屋子。'); this.toast(D.BLDGS[pid].name + '修好了，往後在這裡也能歇腳過夜。', 4000);
+      }
+      this.gainMP(P.mp, '帶頭做成了「' + P.name + '」');
       return true;
     }
     onTaoSettled() {
@@ -614,13 +876,14 @@
     }
 
     // ---------- 井、集 ----------
-    openWell() {
-      const node = this.world.nodes.find((n) => n.kind === 'water');
+    openWell(node) {
+      node = node || this.world.nodes.find((n) => n.id === 'water:well');
+      const main = node.id === 'water:well';
       this.openPanel(() => {
         const left = this.world.leftOf(node, this.day), canDrink = this.abs - this.player.wellT >= 60;
         return {
-          title: '井', glyph: '井', glyphInk: '#2f5560', sub: '村心的老井',
-          body: '<p>井水清涼。汲上來的水可以帶走，桂婆的茶肆天天要用。</p><p class="meta">今天還能汲 ' + left + ' 桶（每桶耗 ' + D.GATHER.water.sta + ' 點力）。</p>',
+          title: '井', glyph: '井', glyphInk: '#2f5560', sub: main ? (this.world.wellFixed ? '村心的老井（新砌了井台）' : '村心的老井') : '蘆灣村的井',
+          body: '<p>井水清涼。汲上來的水可以帶走，' + (main ? '桂婆的茶肆天天要用。' : '蘆灣的人也靠它過日子。') + '</p><p class="meta">今天還能汲 ' + left + ' 桶（每桶耗 ' + D.GATHER.water.sta + ' 點力）。</p>',
           buttons: [
             { label: '汲一桶水', primary: true, disabled: !left, hint: left ? '' : '今天汲夠了', act: () => { this.closePanel(); this.startGather(node); } },
             { label: '喝一口井水（力 +6）', disabled: !canDrink, hint: canDrink ? '' : '剛喝過，過一個時辰再來', act: () => { const p = this.player; p.sta = Math.min(100, p.sta + 6); p.joy = Math.min(100, p.joy + 1); p.wellT = this.abs; this.toast('涼水下肚，精神好了些。力 +6'); } },
@@ -632,16 +895,18 @@
     openMarket() {
       const open = this.min >= MARKET_OPEN && this.min < MARKET_CLOSE;
       this.openPanel(() => {
-        const at = this.npcs.list.filter((v) => v.active && !v.inside && v.dest && /^market/.test(v.dest.spot || '') && !v.moving).map((v) => v.name);
+        const at = this.npcs.list.filter((v) => v.here && !v.inside && v.dest && /^market/.test(v.dest.spot || '') && !v.moving).map((v) => v.name);
         const p = this.player;
         if (!open) return { title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '已收攤', body: '<p>攤子都收了，明早七點再開。</p>', buttons: [{ label: '離開', act: () => this.closePanel() }] };
         const btns = [];
-        for (const m in D.MARKET_SELL) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', disabled: this.inv(m) < 1, act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
+        for (const m in D.MARKET_SELL) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
         for (const m in D.MARKET_BUY) btns.push({ label: '買一份' + m + '（' + D.MARKET_BUY[m] + '文）', primary: true, disabled: p.coins < D.MARKET_BUY[m], hint: p.coins < D.MARKET_BUY[m] ? '錢不夠' : '', act: () => { this.addItem(m, 1); p.coins -= D.MARKET_BUY[m]; this.toast('買了一份' + m + '，−' + D.MARKET_BUY[m] + '文'); } });
         btns.push({ label: '離開', act: () => this.closePanel() });
+        const fan = this.npcs.by.fan;
         return {
           title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '你有 ' + p.coins + ' 文',
-          body: '<p>' + (at.length ? at.join('、') + '在集上。' : '這會兒集上人少，午後才熱鬧。') + '</p><p class="meta">集上收米、魚、木、石、草；賣米和魚。茶葉要到茶肆買。</p>', buttons: btns
+          body: '<p>' + (at.length ? at.join('、') + '在集上。' : '這會兒集上人少，午後才熱鬧。') + '</p><p class="meta">集上收米、魚、木、石、草、皮、肉、骨；賣米和魚。茶葉要到茶肆買。' +
+            (fan.here ? '貨郎老范今天在，刀和藥膏找他。' : '刀和藥膏要等貨郎老范的船。') + '</p>', buttons: btns
         };
       });
     }
@@ -653,6 +918,12 @@
       const here = (id) => this.occupants(this.scene).some((o) => o.v.id === id && !(o.v.block && o.v.block.talk === 'sleep'));
       if (it === 'home' && code === 'B') return this.openBed();
       if (it === 'home' && code === 'S') return this.openStove();
+      if (it === 'home' && code === 'Q') {
+        return this.openPanel(() => ({ title: '臼', glyph: '臼', glyphInk: '#5f5c56', sub: '石臼', body: '<p>把骨頭放進臼裡，用杵一下一下搗碎，就是骨粉。撒在田裡能肥田，也能賣錢。</p><p class="meta">你有：骨 ' + this.inv('骨') + '、骨粉 ' + this.inv('骨粉') + '</p>', buttons: [
+          { label: '研一份骨粉（骨 ×1，一刻鐘）', primary: true, disabled: this.inv('骨') < 1, hint: '沒有骨頭', act: () => { this.addItem('骨', -1); this.passTime(15); this.addItem('骨粉', 1); this.toast('搗了一刻鐘，得骨粉一份。'); } },
+          { label: '離開', act: () => this.closePanel() }] }));
+      }
+      if (it === 'ruin') return this.openRuinFurn(code);
       if (it === 'tea' && code === 'Y') {
         if (!here('gui')) return info('桂婆不在，茶爐還沒熱。她一早去井邊打水，等會兒就回來。');
         return this.openPanel(() => {
@@ -674,9 +945,9 @@
           const fee = this.flags.clinicCheap ? D.PRICE.clinicCheap : D.PRICE.clinic;
           return {
             title: '草堂', glyph: '藥', glyphInk: '#3f6a2a', sub: '你有 ' + p.coins + ' 文' + (this.flags.clinicCheap ? ' · 診金減半' : ''),
-            body: '<p>青嵐替你按了按肩背，泡了一碗苦苦的藥茶。</p>',
+            body: '<p>青嵐替你按了按肩背，看了看傷口，泡了一碗苦苦的藥茶。</p>',
             buttons: [
-              { label: '請青嵐看看（' + fee + '文，力回滿、愜意 +10）', primary: true, disabled: p.coins < fee, hint: p.coins < fee ? '錢不夠' : '', act: () => { p.coins -= fee; this.passTime(40); p.sta = 100; p.joy = Math.min(100, p.joy + 10); this.closePanel(); this.toast('肩背鬆了，身子輕了。力回滿。', 3000); } },
+              { label: '請青嵐看看（' + fee + '文，命與力回滿、愜意 +10）', primary: true, disabled: p.coins < fee, hint: p.coins < fee ? '錢不夠' : '', act: () => { p.coins -= fee; this.passTime(40); p.sta = 100; p.hp = 100; p.joy = Math.min(100, p.joy + 10); this.closePanel(); this.toast('傷口上了藥，肩背也鬆了。命與力回滿。', 3000); } },
               { label: '離開', act: () => this.closePanel() }
             ]
           };
@@ -696,12 +967,31 @@
       const txt = (FURN_TEXT[it] && FURN_TEXT[it][code]) || ('一' + (code === 'U' ? '張' : '件') + D.FURN[code].ch + '。');
       return info(txt);
     }
-    openBed() {
+    openRuinFurn(code) {
+      const id = this.scene, done = this.projects[id].done, p = this.player;
+      const info = (txt) => this.openPanel(() => ({ title: D.FURN[code].ch, glyph: D.FURN[code].ch, glyphInk: D.FURN[code].ink, body: '<p>' + esc(txt) + '</p>', buttons: [{ label: '好', act: () => this.closePanel() }] }));
+      if (code === 'O') {
+        const L = D.RUIN_LOOT[id];
+        if (this.flags.looted[id]) return info('舊箱子已經翻過了，只剩幾片碎布。');
+        this.flags.looted[id] = true;
+        p.coins += L.coins; for (const [k, n] of Object.entries(L.items)) this.addItem(k, n);
+        this.log('在' + D.BLDGS[id].name + '的舊箱子裡翻到了東西。' + L.note);
+        const got = [L.coins + ' 文'].concat(Object.entries(L.items).map(([k, n]) => k + ' ×' + n)).join('、');
+        return this.openPanel(() => ({ title: '舊箱子', glyph: '箱', glyphInk: '#6a4a33', body: '<p>箱子裡有' + got + '。</p><p class="say">' + esc(L.note) + '</p>', buttons: [{ label: '收下', act: () => this.closePanel() }] }));
+      }
+      if (code === 'B') {
+        if (!done) return info('床板塌了一半，躺不了。修好這間屋，就能在這裡歇腳過夜。');
+        return this.openBed('歇腳屋的床');
+      }
+      if (code === 'Z') return info(done ? '牆角掃乾淨了，還留著一點舊日的煙燻痕。' : '牆角積了厚厚一層塵，踩一腳就揚起來。');
+      return info('桌上擺著一隻缺了口的碗。');
+    }
+    openBed(sub) {
       const p = this.player;
       this.openPanel(() => {
         const night = this.min >= 1080 || this.min < 300;
         return {
-          title: '床', glyph: '床', glyphInk: '#6a4a33', sub: '自己的床',
+          title: '床', glyph: '床', glyphInk: '#6a4a33', sub: sub || '自己的床',
           body: '<p>' + (night ? '天黑了，被窩正暖。' : '天還亮著。小睡一會兒也好。') + '</p>',
           buttons: [
             { label: '歇一個時辰（力 +25）', act: () => { this.passTime(60); p.sta = Math.min(100, p.sta + 25); p.joy = Math.min(100, p.joy + 3); this.closePanel(); this.toast('歇了一個時辰。力 +25'); } },
@@ -718,23 +1008,23 @@
       if (this.min >= 300) { this.min = 1440; this.day++; this.onNewDay(); }
       this.min = 360;
       this.sleeping = false;
-      p.sta = 100; p.full = Math.max(0, p.full - 15); p.joy = Math.min(100, p.joy + 10);
+      p.sta = 100; p.hp = Math.min(100, p.hp + 40); p.full = Math.max(0, p.full - 15); p.joy = Math.min(100, p.joy + (this.scene === 'home' ? 10 : 6));
       this.npcs.placeAll(this.day, this.min);
-      if (this.flags.taoDue && this.abs >= this.flags.taoDue - 60) { /* 陶娘的船早上七點到 */ }
+      this.flags.raidCheck = 0;
       this.toast('第' + zh(this.day) + '日，' + (this.raining(true) ? '外頭在下雨。' : '天晴。') + '睡得很好，力回滿了。', 4200);
       this.save();
     }
     openStove() {
       const p = this.player;
-      const cook = (name, need, full, joy, mins) => ({
-        label: name + '（' + Object.entries(need).map(([k, n]) => k + n).join('、') + '，飽 +' + full + '）', primary: true,
+      const cook = (name, need, full, joy, mins, hp) => ({
+        label: name + '（' + matText(need) + '，飽 +' + full + (hp ? '、命 +' + hp : '') + '）', primary: true,
         disabled: Object.entries(need).some(([k, n]) => this.inv(k) < n), hint: '材料不夠',
-        act: () => { for (const [k, n] of Object.entries(need)) this.addItem(k, -n); this.passTime(mins); p.full = Math.min(100, p.full + full); p.joy = Math.min(100, p.joy + joy); this.closePanel(); this.toast('熱騰騰的' + name.replace(/^[煮烤]/, '') + '下肚。飽 +' + full + '、愜意 +' + joy, 3000); }
+        act: () => { for (const [k, n] of Object.entries(need)) this.addItem(k, -n); this.passTime(mins); p.full = Math.min(100, p.full + full); p.joy = Math.min(100, p.joy + joy); p.hp = Math.min(100, p.hp + (hp || 0)); this.closePanel(); this.toast('熱騰騰的' + name.replace(/^[煮烤燉]/, '') + '下肚。飽 +' + full + '、愜意 +' + joy, 3000); }
       });
       this.openPanel(() => ({
         title: '灶', glyph: '灶', glyphInk: '#8f3a24', sub: '自己的灶',
-        body: '<p>生火、淘米、下鍋。熱飯比生吃頂飽得多。</p><p class="meta">你有：米 ' + this.inv('米') + '、魚 ' + this.inv('魚') + '</p>',
-        buttons: [cook('煮魚飯', { '米': 1, '魚': 1 }, 50, 8, 30), cook('煮白粥', { '米': 1 }, 28, 4, 20), cook('烤魚', { '魚': 1 }, 26, 4, 20), { label: '離開', act: () => this.closePanel() }]
+        body: '<p>生火、淘米、下鍋。熱的比生吃頂飽得多。</p><p class="meta">你有：米 ' + this.inv('米') + '、魚 ' + this.inv('魚') + '、肉 ' + this.inv('肉') + '</p>',
+        buttons: [cook('煮魚飯', { '米': 1, '魚': 1 }, 50, 8, 30), cook('燉肉飯', { '米': 1, '肉': 1 }, 55, 8, 35, 10), cook('煮白粥', { '米': 1 }, 28, 4, 20), cook('烤魚', { '魚': 1 }, 26, 4, 20), cook('烤肉', { '肉': 1 }, 30, 5, 20, 6), { label: '離開', act: () => this.closePanel() }]
       }));
     }
     // 背包裡的一樣東西
@@ -742,10 +1032,11 @@
       const p = this.player;
       const eat = { '米': ['生嚼一把（飽 +8）', () => { p.full = Math.min(100, p.full + 8); this.toast('嚼了一把生米，硬邦邦的。飽 +8'); }],
         '魚': ['生吃（飽 +10、愜意 −2）', () => { p.full = Math.min(100, p.full + 10); p.joy = Math.max(0, p.joy - 2); this.toast('生魚有點腥。飽 +10'); }],
-        '水': ['喝掉（力 +4）', () => { p.sta = Math.min(100, p.sta + 4); this.toast('喝了口水。力 +4'); }] }[n];
+        '水': ['喝掉（力 +4）', () => { p.sta = Math.min(100, p.sta + 4); this.toast('喝了口水。力 +4'); }],
+        '藥膏': ['抹上（命 +30）', () => { p.hp = Math.min(100, p.hp + 30); this.toast('藥膏涼涼的，傷口不那麼疼了。命 +30'); }] }[n];
       this.openPanel(() => ({
-        title: n, glyph: n, glyphInk: '#1c1a17', sub: '你有 ' + this.inv(n),
-        body: '<p>' + esc(D.ITEM_INFO[n] || '') + '</p>' + (n === '米' || n === '魚' ? '<p class="meta">在自己屋裡的灶上煮熟，效果好得多。</p>' : ''),
+        title: n, glyph: n.length > 1 ? n[0] : n, glyphInk: '#1c1a17', sub: '你有 ' + this.inv(n),
+        body: '<p>' + esc(D.ITEM_INFO[n] || '') + '</p>' + (n === '米' || n === '魚' || n === '肉' ? '<p class="meta">在自己屋裡的灶上煮熟，效果好得多。</p>' : ''),
         buttons: (eat ? [{ label: eat[0], disabled: this.inv(n) < 1, act: () => { this.addItem(n, -1); eat[1](); this.closePanel(); } }] : []).concat([{ label: '好', act: () => this.closePanel() }])
       }));
     }
@@ -761,11 +1052,16 @@
           return '<li><span class="g" style="color:' + v.def.ink + '">' + v.ch + '</span><div><b>' + v.name + '</b>　' + D.famWord(r.fam) + '　<span class="meta">' + ask + '</span><br><span class="meta">' + esc(v.def.about) + (r.helped ? '　' + esc(v.def.helped) : '') + '</span></div></li>';
         }).join('') : '<li class="meta">還沒認識誰。走近村民按 E 說話。</li>';
         const far = Object.keys(this.flags.farFirst).map((id) => this.world.areas[id] && this.world.areas[id].name).filter(Boolean);
+        const ladder = D.TITLES.map((t) => (t.id === this.flags.title ? '<b>' + t.name + '</b>' : t.name)).join(' → ');
+        const nextT = D.TITLES[D.TITLES.findIndex((t) => t.id === this.flags.title) + 1];
         const notes = this.journal.slice().reverse().slice(0, 40).map((e) => '<li><span class="when">第' + zh(e.d) + '日 ' + hhmm(e.m) + '</span>' + esc(e.t) + '</li>').join('');
+        const projs = VILLAGE_PROJECTS.concat(RUINS).filter((id) => this.projects[id].started || this.projects[id].done).map((id) => D.PROJECTS[id].name + (this.projects[id].done ? '（完成）' : '')).join('、');
         return {
           title: '見聞錄', glyph: '錄', glyphInk: '#51473b', sub: '第' + zh(this.day) + '日 ' + hhmm(this.min),
-          body: '<h3>自己</h3><p class="meta">銅錢 ' + p.coins + ' 文　人望 ' + p.renown + '（街坊對你幫忙的認可）　膽氣 ' + p.courage + '（第一次在遠處採集時增長' + (far.length ? '；去過：' + far.join('、') : '') + '）</p>' +
-            '<p class="meta">南街添屋：' + (this.project.done ? '已落成' : '木 ' + this.project['木'] + '/2、石 ' + this.project['石'] + '/2、草 ' + this.project['草'] + '/2') + '</p>' +
+          body: '<h3>自己</h3><p class="meta">名分：' + ladder + (nextT ? '<br>下一步：' + (nextT.how || nextT.locked) : '') + '</p>' +
+            '<p class="meta">命 ' + Math.round(p.hp) + '　銅錢 ' + p.coins + ' 文　手上：' + p.weapon + (p.armor ? '　身上：皮襖' : '') + '</p>' +
+            '<p class="meta">魄力 ' + p.mp + '（帶頭做公共的事時增長：村中建設、修棄屋、趕走拱田的野豬、開商路、走進鄰村）<br>人望 ' + p.renown + '（街坊對你幫忙的認可）　膽氣 ' + p.courage + '（第一次在遠處採集時增長' + (far.length ? '；去過：' + far.join('、') : '') + '）</p>' +
+            '<p class="meta">村中事：' + (projs || '還沒有') + '</p>' +
             '<h3>鄰里</h3><ul class="people">' + people + '</ul><h3>見聞</h3><ul class="notes">' + notes + '</ul>',
           buttons: [{ label: '合上', act: () => this.closePanel() }]
         };
@@ -775,10 +1071,12 @@
       this.openPanel(() => ({
         title: '怎麼過日子', glyph: '人', glyphInk: '#b4392a',
         body: '<p>你是島上村子裡的一個「人」。村民照自己的作息過日子：早上下田、開茶肆，中午歇腳，午後趕集，傍晚回家。</p>' +
-          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>空白</kbd> 暫停，<kbd>Esc</kbd> 合上。手機：點地面走路，右下角「互動」。</p>' +
+          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>空白</kbd> 暫停，<kbd>Esc</kbd> 合上。手機：點地面走路，右下角「互動」。</p>' +
           '<h3>過一天</h3><p>到林子伐木、到石灘撿石、割草、收米、捕魚、到井邊汲水。每一處每天能收的次數有限（紅點是還能收的），隔天恢復；採集會花力氣。</p>' +
-          '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子（田多收、漁具修好、茶肆與草堂算你便宜、聽到島上的好地方）。</p>' +
-          '<p>井邊的「榜」寫著南街要添一間屋：湊齊木、石、草，屋就會立起來，還會搬來一位新鄰居。</p>' +
+          '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子。</p>' +
+          '<h3>野外</h3><p>野兔、土撥鼠見人就跑；野鹿、野羊、野牛被打才還手；野豬、野狼少見，靠近就撲上來，夜裡的狼更兇。打到的皮、肉、骨可以賣、可以吃（灶上烤）、骨頭能在家裡的臼研成骨粉肥田。命用完會昏倒，醒來在家裡。人跑得比野獸快，打不過就跑。</p>' +
+          '<p>野地裡有幾間棄屋，翻翻舊箱子，湊齊木石草就能修好，往後在那裡也能過夜。</p>' +
+          '<h3>帶頭的事</h3><p>井邊的「榜」寫著村裡要做的事。帶頭做成公共的事（村中建設、修好棄屋、趕走拱田的野豬、幫貨郎開商路、走進鄰村）會長魄力。魄力與人望都到 10，大夥會推你當村長，就能在榜上發起新的事，例如打通東北山口，去看看山那邊的蘆灣村。</p>' +
           '<p>回自己屋裡用灶煮飯、上床歇息；傍晚六點以後可以睡到明晨。太晚不睡，人會撐不住。</p>' +
           '<p class="meta">存檔在這個瀏覽器裡，每二十秒自動存一次，關掉頁面時也會存。</p>',
         buttons: [{ label: '好', act: () => this.closePanel() }]
@@ -842,24 +1140,28 @@
       const p = this.player;
       $('dayname').textContent = '第' + zh(this.day) + '日'; $('period').textContent = periodOf(this.min);
       $('hhmm').textContent = hhmm(this.min); $('weather').textContent = this.raining() ? '雨' : (this.min >= 1140 || this.min < 300 ? '夜' : '晴');
-      for (const [id, v] of [['full', p.full], ['sta', p.sta], ['joy', p.joy]]) {
-        const el = $('bar-' + id); el.style.setProperty('--p', (v / 100).toFixed(3)); el.classList.toggle('low', v < 25); el.title = { full: '飽', sta: '力', joy: '愜意' }[id] + ' ' + Math.round(v);
+      $('title').textContent = this.titleName();
+      for (const [id, v] of [['hp', p.hp], ['full', p.full], ['sta', p.sta], ['joy', p.joy]]) {
+        const el = $('bar-' + id); el.style.setProperty('--p', (v / 100).toFixed(3)); el.classList.toggle('low', v < 25); el.title = { hp: '命', full: '飽', sta: '力', joy: '愜意' }[id] + ' ' + Math.round(v);
       }
-      // 背包
-      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage]);
+      $('hud').classList.toggle('hurt', this.hurtT > 0);
+      // 背包：前七樣總是在，後面的有了才顯示
+      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage, p.mp, p.weapon, p.armor]);
       if (force || sig !== this.bagSig) {
         this.bagSig = sig;
         const bag = $('bag');
         bag.innerHTML = '<span class="chip coin" title="銅錢"><b>文</b>' + p.coins + '</span>' +
-          D.ITEMS.map((n) => '<button class="chip item' + (this.inv(n) ? '' : ' zero') + '" data-item="' + n + '" title="' + esc(D.ITEM_INFO[n]) + '"><b>' + n + '</b>' + this.inv(n) + '</button>').join('') +
-          '<span class="chip stat" title="人望：街坊對你幫忙的認可">望 ' + p.renown + '</span><span class="chip stat" title="膽氣：第一次在遠處採集時增長">膽 ' + p.courage + '</span>';
+          D.ITEMS.filter((n, k) => k < D.CORE_ITEMS || this.inv(n) > 0).map((n) => '<button class="chip item' + (this.inv(n) ? '' : ' zero') + '" data-item="' + n + '" title="' + esc(D.ITEM_INFO[n]) + '"><b>' + n + '</b>' + this.inv(n) + '</button>').join('') +
+          '<span class="chip stat" title="手上的傢伙：打一下扣幾點命">手 ' + p.weapon + (p.armor ? '・皮襖' : '') + '</span>' +
+          '<span class="chip stat" title="人望：街坊對你幫忙的認可">望 ' + p.renown + '</span><span class="chip stat" title="膽氣：第一次在遠處採集時增長">膽 ' + p.courage + '</span>' +
+          '<span class="chip stat" title="魄力：帶頭做公共的事時增長">魄 ' + p.mp + '</span>';
       }
       // 提示
       let tip = '';
       if (this.action) tip = D.GATHER[this.action.node.kind].verb + '中……';
       else if (!this.panel) {
         const c = this.candidates();
-        if (c.length) tip = '<kbd>E</kbd> ' + esc(c[0].label) + (c.length > 1 ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
+        if (c.length) tip = '<kbd>E</kbd> ' + esc(c[0].label) + (c.length > 1 && c[0].type !== 'beast' ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
       }
       if (tip !== this.tipSig) { this.tipSig = tip; $('prompt').innerHTML = tip; $('prompt').classList.toggle('hidden', !tip); $('btn-act').classList.toggle('ready', !!tip && !this.action); }
     }
@@ -875,14 +1177,14 @@
           if (e.code === 'Escape') { this.closePanel(); e.preventDefault(); return; }
           const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
           if (m) { this.pressButton(+m[1] - 1); e.preventDefault(); return; }
-          if (e.code === 'KeyE') { this.pressE(); e.preventDefault(); }
+          if (e.code === 'KeyE' && !e.repeat) { this.pressE(); e.preventDefault(); }
           if (e.code === 'Space' && this.panel.spec && this.panel.spec.title === '暫停') { this.closePanel(); e.preventDefault(); }
           return;
         }
         if (MOVE.indexOf(e.code) >= 0) { this.keys.add(e.code); if (this.action) this.action = null; if (this.pending || this.walkTarget) this.cancelMove(); e.preventDefault(); return; }
+        if (e.code === 'KeyE') { this.keys.add('KeyE'); if (!e.repeat) this.pressE(); e.preventDefault(); return; }
         if (e.repeat) return;
-        if (e.code === 'KeyE') { this.pressE(); e.preventDefault(); }
-        else if (e.code === 'KeyM') { this.openMap(); e.preventDefault(); }
+        if (e.code === 'KeyM') { this.openMap(); e.preventDefault(); }
         else if (e.code === 'KeyJ') { this.openJournal(); e.preventDefault(); }
         else if (e.code === 'KeyH') { this.openHelp(); e.preventDefault(); }
         else if (e.code === 'Space') { this.openPause(); e.preventDefault(); }
@@ -924,8 +1226,8 @@
   // ---------- 標題頁 ----------
   function summary(s) {
     if (!s) return '';
-    const done = s.project && s.project.done;
-    return '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　人望 ' + ((s.player && s.player.renown) | 0) + '　南街新屋：' + (done ? '已落成' : '籌備中') +
+    const pr = s.projects || (s.project ? { nova: s.project } : {}), done = pr.nova && pr.nova.done, t = s.flags && s.flags.title === 'head' ? '村長' : '村民';
+    return '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋：' + (done ? '已落成' : '籌備中') +
       (s.savedAt ? '　（' + new Date(s.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 存）' : '');
   }
   function showStart(game) {
@@ -942,6 +1244,7 @@
     try { game = new Game(); } catch (e) { $('loading').textContent = '生成地圖時出了錯：' + e.message; throw e; }
     root.RJ = { game, D, U, Game };
     $('loading').classList.add('hidden');
+    if (params.get('nobeasts') === '1') game.beastsOn = false;
     $('b-continue').addEventListener('click', () => { const s = Game.readSave(); if (s) game.load(s); });
     $('b-new').addEventListener('click', () => {
       const bn = $('b-new');

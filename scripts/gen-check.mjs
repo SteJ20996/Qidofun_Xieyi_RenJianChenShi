@@ -27,14 +27,19 @@ const problems = g.problems.slice();
 // 再從玩家家門口用村民的尋路走到每一個地點，確認不會卡住
 const w = new World(g);
 const hf = g.bldgs.home.front;
+// 蘆灣村的地點從它自己的井邊走；村子這邊的從家門口走
+const vr = g.pass.root, inV = (s) => g.inValley[s.y * W + s.x];
 for (const k in g.spots) {
   const s = g.spots[k]; if (!s) continue;
-  const p = w.pathNPC(hf.x, hf.y, s.x, s.y);
-  if (!p) problems.push('村民走不到 ' + k);
+  const from = inV(s) ? vr : hf;
+  if (!w.pathNPC(from.x, from.y, s.x, s.y) && !(from.x === s.x && from.y === s.y)) problems.push('村民走不到 ' + k);
+  if (inV(s) && w.pathPlayer(hf.x, hf.y, s.x, s.y)) problems.push('山口還沒開就走得進蘆灣：' + k);
 }
-// 新屋落成後，地點仍然走得到
-w.buildNova();
-for (const k in g.spots) { const s = g.spots[k]; if (s && !w.pathNPC(hf.x, hf.y, s.x, s.y)) problems.push('新屋落成後走不到 ' + k); }
+// 新屋落成、山口打通、棄屋修好後，地點都走得到（從家門口就到得了蘆灣）
+w.buildNova(); w.openPass(); for (const id of ['ruinW', 'ruinN', 'ruinS']) w.restoreRuin(id);
+for (const k in g.spots) { const s = g.spots[k]; if (s && !w.pathNPC(hf.x, hf.y, s.x, s.y) && !(hf.x === s.x && hf.y === s.y)) problems.push('建設之後走不到 ' + k); }
+for (const id of ['ruinW', 'ruinN', 'ruinS']) { const f = g.bldgs[id].front; if (!w.pathPlayer(hf.x, hf.y, f.x, f.y)) problems.push('棄屋走不到 ' + id); }
+console.log('野獸棲地', Object.entries(g.habitats).map(([k, v]) => k + v.length).join('、'), '；山口坍石', g.pass.tiles.length, '格');
 // 屋子不在海裡、門外能走
 for (const id in g.bldgs) {
   const b = g.bldgs[id];
@@ -58,7 +63,7 @@ if (out) {
   const S = 3, iw = W * S, ih = H * S, px = Buffer.alloc((iw * 3 + 1) * ih);
   const col = (k) => ({ DEEP: [70, 110, 120], SHALLOW: [120, 160, 160], SAND: [226, 208, 160], GRASS: [214, 214, 170], DIRT: [205, 180, 135], PATH: [176, 136, 86], TRAIL: [196, 168, 120], FIELD: [196, 196, 90],
     STREAM: [80, 140, 160], BRIDGE: [140, 90, 50], TREE: [110, 150, 90], FOREST: [70, 110, 60], BAMBOO: [120, 170, 90], ROCK: [140, 136, 126], MOUNTAIN: [96, 90, 86], WALL: [90, 60, 40], DOOR: [190, 40, 30],
-    BODY: [170, 140, 110], FLOWER: [220, 160, 160], PLOT: [230, 120, 60], WELL: [40, 80, 140], BOARD: [120, 60, 30], STALL: [150, 100, 60], GRAVEL: [180, 176, 166], HERB: [40, 120, 40], PIER: [140, 90, 50], SPRING: [40, 100, 160] }[k] || [255, 0, 255]);
+    BODY: [170, 140, 110], FLOWER: [220, 160, 160], PLOT: [230, 120, 60], WELL: [40, 80, 140], BOARD: [120, 60, 30], STALL: [150, 100, 60], GRAVEL: [180, 176, 166], HERB: [40, 120, 40], PIER: [140, 90, 50], SPRING: [40, 100, 160], SHARD: [200, 120, 200], RUBBLE: [255, 0, 255] }[k] || [255, 0, 255]);
   for (let y = 0; y < ih; y++) {
     px[y * (iw * 3 + 1)] = 0;
     for (let x = 0; x < iw; x++) {
