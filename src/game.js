@@ -32,6 +32,13 @@
     weave: { L: '一架織機，梭子還卡在經線裡。', B: '阿線的床，被面是自己織的。', T: '桌上疊著幾匹布。' }
   };
 
+  // 「近日要事」收合的狀態：存在瀏覽器裡，讀不到就照螢幕寬窄決定（手機上先收起來）
+  function loadFold() {
+    let f = null;
+    try { f = JSON.parse(localStorage.getItem(D.FOLD_KEY) || 'null'); } catch (e) { f = null; }
+    return f && typeof f === 'object' ? f : { all: window.innerWidth <= 760 };
+  }
+
   class Game {
     constructor() {
       this.gen = root.WorldGen.generate();
@@ -46,6 +53,8 @@
       this.running = false; this.paused = false; this.panel = null; this.mapOpen = false;
       this.timeScale = 1; this.saveT = 0; this.hudT = 0; this.camSnap = true;
       this.fx = []; this.hurtT = 0;
+      this.slot = 1;   // 玩的是第幾格存檔
+      this.fold = loadFold();   // 左邊「近日要事」收起來的段落
       this.reset();
       this.bindInput();
       this.last = performance.now();
@@ -122,9 +131,13 @@
     }
     save() {
       if (!this.running) return false;
-      try { localStorage.setItem(D.SAVE_KEY, JSON.stringify(this.serialize())); return true; } catch (e) { return false; }
+      try { localStorage.setItem(Game.slotKey(this.slot), JSON.stringify(this.serialize())); localStorage.setItem(D.SLOT_KEY, String(this.slot)); return true; } catch (e) { return false; }
     }
-    static readSave() { try { const s = localStorage.getItem(D.SAVE_KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+    // 三格存檔：第一格沿用舊鍵
+    static slotKey(n) { return n === 1 ? D.SAVE_KEY : D.SAVE_KEY + '.' + n; }
+    static lastSlot() { try { const n = parseInt(localStorage.getItem(D.SLOT_KEY), 10); return n >= 1 && n <= D.SAVE_SLOTS ? n : 1; } catch (e) { return 1; } }
+    static readSave(n) { try { const s = localStorage.getItem(Game.slotKey(n || Game.lastSlot())); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+    static clearSave(n) { try { localStorage.removeItem(Game.slotKey(n)); return true; } catch (e) { return false; } }
     load(s) {
       this.reset();
       this.freshWorld();
@@ -204,7 +217,10 @@
       this.fx = this.fx.filter((f) => f.t < 0.9);
       if (this.action) {
         this.action.t += dt;
-        if (this.action.t >= this.action.dur) { const a = this.action; this.action = null; this.finishGather(a.node); }
+        if (this.action.t >= this.action.dur) {
+          const a = this.action; this.action = null; this.finishGather(a.node);
+          if (this.keys.has('Space') && !this.panel) this.startGather(a.node);   // 按住空白鍵連著採
+        }
       }
     }
     // 時間往前走 gm 遊戲分鐘：村民、數值、換日、夜深、野豬、陶娘的船
@@ -557,6 +573,24 @@
         this.log('第一次走到' + area.name + g.verb + '，膽子大了些。');
       }
       this.toast(msg, 2600);
+    }
+    // 空白鍵採集：面對的那一格優先，還能收的優先；井邊直接汲水
+    gatherTarget() {
+      if (this.scene !== 'out') return null;
+      const p = this.player, W = this.world;
+      let best = null, bs = Infinity;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const n = W.nodeOf(p.x + dx, p.y + dy); if (!n) continue;
+        const s = (dx === p.fx && dy === p.fy ? 0 : 1) + (W.leftOf(n, this.day) ? 0 : 10);
+        if (s < bs) { bs = s; best = n; }
+      }
+      return best;
+    }
+    pressGather() {
+      if (!this.running || this.paused || this.panel || this.action) return;
+      const n = this.gatherTarget();
+      if (!n) return this.toast(this.scene === 'out' ? '身邊沒有能採的。走到林子、石灘、草叢、田邊、水邊或井邊再按空白鍵。' : '屋裡沒有能採的東西。', 3000);
+      this.startGather(n);
     }
     fertilize(node) {
       if (this.inv('骨粉') < 1) return;
@@ -1071,21 +1105,22 @@
       this.openPanel(() => ({
         title: '怎麼過日子', glyph: '人', glyphInk: '#b4392a',
         body: '<p>你是島上村子裡的一個「人」。村民照自己的作息過日子：早上下田、開茶肆，中午歇腳，午後趕集，傍晚回家。</p>' +
-          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>空白</kbd> 暫停，<kbd>Esc</kbd> 合上。手機：點地面走路，右下角「互動」。</p>' +
+          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>Enter</kbd> 也能互動；對話、面板、地圖開著時，<kbd>Enter</kbd> 合上。<kbd>空白鍵</kbd> 採集身邊的林子、石灘、草叢、田、水邊或井（面對的那一處優先），按住會一回接一回採。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>Esc</kbd> 暫停（面板開著時先合上面板）。手機：點地面走路，右下角「互動」，上面那顆「採集」。</p>' +
+          '<p>畫面左邊的「近日要事」列出今天認識的人想要什麼、手上夠不夠，榜上的事湊到哪裡，離下一個名分還差多少。點「近日要事」收起整欄，點段落標題收起那一段。</p>' +
           '<h3>過一天</h3><p>到林子伐木、到石灘撿石、割草、收米、捕魚、到井邊汲水。每一處每天能收的次數有限（紅點是還能收的），隔天恢復；採集會花力氣。</p>' +
           '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子。</p>' +
           '<h3>野外</h3><p>野兔、土撥鼠見人就跑；野鹿、野羊、野牛被打才還手；野豬、野狼少見，靠近就撲上來，夜裡的狼更兇。打到的皮、肉、骨可以賣、可以吃（灶上烤）、骨頭能在家裡的臼研成骨粉肥田。命用完會昏倒，醒來在家裡。人跑得比野獸快，打不過就跑。</p>' +
           '<p>野地裡有幾間棄屋，翻翻舊箱子，湊齊木石草就能修好，往後在那裡也能過夜。</p>' +
           '<h3>帶頭的事</h3><p>井邊的「榜」寫著村裡要做的事。帶頭做成公共的事（村中建設、修好棄屋、趕走拱田的野豬、幫貨郎開商路、走進鄰村）會長魄力。魄力與人望都到 10，大夥會推你當村長，就能在榜上發起新的事，例如打通東北山口，去看看山那邊的蘆灣村。</p>' +
           '<p>回自己屋裡用灶煮飯、上床歇息；傍晚六點以後可以睡到明晨。太晚不睡，人會撐不住。</p>' +
-          '<p class="meta">存檔在這個瀏覽器裡，每二十秒自動存一次，關掉頁面時也會存。</p>',
+          '<p class="meta">存檔有三格，都在這個瀏覽器裡；玩的那一格每二十秒自動存一次，關掉頁面時也會存。暫停時可以回到標題頁換一格。</p>',
         buttons: [{ label: '好', act: () => this.closePanel() }]
       }));
     }
     openPause() {
       this.openPanel(() => ({
-        title: '暫停', glyph: '止', glyphInk: '#51473b', sub: '第' + zh(this.day) + '日 ' + hhmm(this.min),
-        body: '<p>村子停在這一刻。</p>',
+        title: '暫停', glyph: '止', glyphInk: '#51473b', sub: '第' + zh(this.slot) + '格存檔 · 第' + zh(this.day) + '日 ' + hhmm(this.min),
+        body: '<p>村子停在這一刻。按 <kbd>Esc</kbd> 或 <kbd>Enter</kbd> 繼續。</p>',
         buttons: [{ label: '繼續', primary: true, act: () => this.closePanel() }, { label: '怎麼玩', act: () => { this.closePanel(); this.openHelp(); } },
           { label: '存檔，回到標題頁', act: () => { this.save(); this.closePanel(); this.running = false; showStart(this); } }]
       }));
@@ -1157,38 +1192,117 @@
           '<span class="chip stat" title="魄力：帶頭做公共的事時增長">魄 ' + p.mp + '</span>';
       }
       // 提示
-      let tip = '';
-      if (this.action) tip = D.GATHER[this.action.node.kind].verb + '中……';
+      let tip = '', g = null;
+      if (this.action) tip = D.GATHER[this.action.node.kind].verb + '中……' + (this.keys.has('Space') ? '<span class="more">　按住空白鍵會接著採</span>' : '');
       else if (!this.panel) {
         const c = this.candidates();
-        if (c.length) tip = '<kbd>E</kbd> ' + esc(c[0].label) + (c.length > 1 && c[0].type !== 'beast' ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
+        g = this.gatherTarget();
+        const same = g && c.length && c[0].type === 'gather' && c[0].node === g;
+        if (c.length) tip = '<kbd>E</kbd>' + (same ? '<kbd>空白</kbd>' : '') + ' ' + esc(c[0].label) + (c.length > 1 && c[0].type !== 'beast' ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
+        if (g && !same) tip += '<span class="more">' + (tip ? '　' : '') + '<kbd>空白</kbd> ' + D.GATHER[g.kind].verb + '</span>';
       }
-      if (tip !== this.tipSig) { this.tipSig = tip; $('prompt').innerHTML = tip; $('prompt').classList.toggle('hidden', !tip); $('btn-act').classList.toggle('ready', !!tip && !this.action); }
+      if (tip !== this.tipSig) {
+        this.tipSig = tip; $('prompt').innerHTML = tip; $('prompt').classList.toggle('hidden', !tip);
+        $('btn-act').classList.toggle('ready', !!tip && !this.action);
+        $('btn-gather').classList.toggle('ready', !!g && !!this.world.leftOf(g, this.day));
+      }
+      this.renderTasks(force);
+    }
+
+    // ---------- 左邊「近日要事」：今天誰想要什麼、榜上的事做到哪、名分還差多少 ----------
+    taskSections() {
+      const p = this.player, W = this.world, secs = [];
+      const hot = [], rb = this.beastsOn && this.beasts.raider();
+      if (rb && !rb.fleeing) hot.push({ t: '野豬在拱村西的田', s: '十點前趕走', cls: 'warn' });
+      if (this.electionPending()) hot.push({ t: '大夥有話想對你說', s: '去井邊的榜', cls: 'warn' });
+      if (hot.length) secs.push({ id: 'hot', name: '急事', n: hot.length, rows: hot });
+      // 鄰里：認識的人今天想要的東西，手上夠的排前面
+      const ppl = [], done = [];
+      let unmet = 0;
+      for (const v of this.npcs.list) {
+        if (!v.here || (v.def.region && !this.flags.luwan)) continue;
+        const r = this.rel[v.id];
+        if (!r.met) { unmet++; continue; }
+        if (r.needDay === this.day) { done.push(v.name); continue; }
+        const need = v.def.need, have = this.inv(need.item), enough = have >= need.n, asleep = v.block && v.block.talk === 'sleep';
+        ppl.push({ t: '<b>' + esc(v.name) + '</b> 要' + need.item + ' ×' + need.n, s: asleep ? '睡了' : enough ? '夠了' : '差 ' + (need.n - have), cls: enough ? 'ok' : '', k: enough ? 0 : 1 });
+      }
+      ppl.sort((a, b) => a.k - b.k);
+      const want = ppl.length;
+      if (done.length) ppl.push({ t: '今天幫過：' + done.join('、'), cls: 'dim' });
+      if (unmet) ppl.push({ t: '還有 ' + unmet + ' 位沒說過話', cls: 'dim' });
+      if (!ppl.length) ppl.push({ t: '今天沒有人等你', cls: 'dim' });
+      secs.push({ id: 'people', name: '鄰里想要', n: want, rows: ppl });
+      // 榜上的事：湊材料中的列出進度；棄屋要先找到
+      const proj = [], later = [], going = [];
+      for (const id of VILLAGE_PROJECTS.concat(RUINS)) {
+        const pr = this.projects[id], P = D.PROJECTS[id];
+        if (pr.done) continue;
+        if (P.ruin) { const d = W.bldgs[id].door; if (!W.explored[W.i(d.x, d.y)]) continue; }
+        if (!pr.started) { if (P.req === 'head' && !this.isHead) later.push(P.name); else proj.push({ t: esc(P.name), s: '可以發起', cls: 'ok' }); continue; }
+        going.push(id);
+        const mats = D.MATS.filter((m) => P.need[m]), lack = mats.reduce((a, m) => a + Math.max(0, P.need[m] - pr[m] - this.inv(m)), 0);
+        proj.push({ t: esc(P.name), s: lack ? '還缺 ' + lack : '手上夠了', cls: lack ? '' : 'ok',
+          sub: mats.map((m) => '<span' + (pr[m] >= P.need[m] ? ' class="full"' : '') + '>' + m + ' ' + Math.min(pr[m], P.need[m]) + '/' + P.need[m] + '</span>').join('') });
+      }
+      const open = proj.length;
+      if (later.length) proj.push({ t: '當上村長才能發起：' + later.join('、'), cls: 'dim' });
+      if (!proj.length) proj.push({ t: '榜上的事都做完了', cls: 'dim' });
+      secs.push({ id: 'board', name: '榜上的事', n: open, rows: proj });
+      // 名分：下一步還差多少；魄力從哪裡來
+      const ti = D.TITLES.findIndex((t) => t.id === this.flags.title), nx = D.TITLES[ti + 1], tr = [];
+      if (nx && !nx.locked) {
+        tr.push({ t: this.titleName() + ' → <b>' + nx.name + '</b>', s: this.flags.electDay ? '大夥要推你了' : '', cls: this.flags.electDay ? 'ok' : '' });
+        for (const [k, name, v] of [['mp', '魄力', p.mp], ['renown', '人望', p.renown]]) tr.push({ t: name + ' ' + Math.min(v, nx[k]) + '/' + nx[k], s: v >= nx[k] ? '到了' : '差 ' + (nx[k] - v), cls: v >= nx[k] ? 'ok' : '', bar: Math.min(1, v / nx[k]) });
+      } else if (nx) tr.push({ t: this.titleName() + ' → ' + nx.name, cls: 'dim', sub: esc(nx.locked) });
+      const src = going.map((id) => D.PROJECTS[id].name + ' +' + D.PROJECTS[id].mp);
+      if (!this.flags.route && this.rel.fan.met) src.push('幫貨郎開商路 +' + D.MP.route);
+      if (this.projects.pass.done && !this.flags.luwan) src.push('走進鄰村 +' + D.MP.luwan);
+      if (src.length) tr.push({ t: '魄力從哪來：' + src.slice(0, 3).join('、'), cls: 'dim' });
+      secs.push({ id: 'title', name: '名分', n: 0, rows: tr });
+      return secs;
+    }
+    renderTasks(force) {
+      const f = this.fold, secs = this.taskSections();
+      const total = secs.reduce((a, s) => a + (s.id === 'title' ? 0 : s.n), 0);
+      let h = '<button type="button" class="t-head" data-fold="all" aria-expanded="' + !f.all + '"><span>近日要事</span><span class="t-n">' + (f.all ? (total ? total + ' 件　' : '') + '▸' : '▾') + '</span></button>';
+      if (!f.all) h += secs.map((s) => '<div class="t-sec' + (f[s.id] ? ' folded' : '') + '" data-sec="' + s.id + '"><button type="button" class="t-sh" data-fold="' + s.id + '" aria-expanded="' + !f[s.id] + '"><span>' + s.name + '</span><span class="t-n">' + (f[s.id] ? (s.n ? s.n + ' 件　' : '') + '▸' : '▾') + '</span></button>' +
+        (f[s.id] ? '' : '<ul>' + s.rows.map((r) => '<li' + (r.cls ? ' class="' + r.cls + '"' : '') + '><span class="tt">' + r.t + '</span>' + (r.s ? '<span class="ts">' + r.s + '</span>' : '') +
+          (r.sub ? '<span class="tsub">' + r.sub + '</span>' : '') + (r.bar !== undefined ? '<i class="tbar" style="--p:' + r.bar.toFixed(3) + '"></i>' : '') + '</li>').join('') + '</ul>') + '</div>').join('');
+      if (force || h !== this.taskSig) { this.taskSig = h; $('tasks').innerHTML = h; $('tasks').classList.toggle('folded', !!f.all); }
+      this.tasksR = f.all ? 0 : $('tasks').getBoundingClientRect().right;   // 畫面據此讓位（只在窄螢幕）
+    }
+    toggleFold(k) {
+      this.fold[k] = !this.fold[k];
+      try { localStorage.setItem(D.FOLD_KEY, JSON.stringify(this.fold)); } catch (e) { /* 存不了就只記這一回 */ }
+      this.renderTasks(true);
     }
 
     // ---------- 輸入 ----------
     bindInput() {
       const MOVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
       window.addEventListener('keydown', (e) => {
-        if (!this.running) { if (e.code === 'Enter' && !$('start').classList.contains('hidden')) { const b = $('b-continue'); (b.disabled ? $('b-new') : b).click(); } return; }
+        const enter = e.code === 'Enter' || e.code === 'NumpadEnter';
+        if (!this.running) { if (!$('start').classList.contains('hidden')) startKey(this, e, enter); return; }
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-        if (this.mapOpen) { if (e.code === 'KeyM' || e.code === 'Escape') { this.closeMap(); e.preventDefault(); } return; }
+        // Esc：暫停（有東西開著就先合上）；Enter：打開（互動）或合上
+        if (this.mapOpen) { if (e.code === 'KeyM' || e.code === 'Escape' || (enter && !e.repeat)) { this.closeMap(); e.preventDefault(); } return; }
         if (this.panel) {
-          if (e.code === 'Escape') { this.closePanel(); e.preventDefault(); return; }
+          if (e.code === 'Escape' || (enter && !e.repeat)) { this.closePanel(); e.preventDefault(); return; }
           const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
           if (m) { this.pressButton(+m[1] - 1); e.preventDefault(); return; }
           if (e.code === 'KeyE' && !e.repeat) { this.pressE(); e.preventDefault(); }
-          if (e.code === 'Space' && this.panel.spec && this.panel.spec.title === '暫停') { this.closePanel(); e.preventDefault(); }
           return;
         }
         if (MOVE.indexOf(e.code) >= 0) { this.keys.add(e.code); if (this.action) this.action = null; if (this.pending || this.walkTarget) this.cancelMove(); e.preventDefault(); return; }
         if (e.code === 'KeyE') { this.keys.add('KeyE'); if (!e.repeat) this.pressE(); e.preventDefault(); return; }
+        if (enter) { if (!e.repeat) this.pressE(); e.preventDefault(); return; }
+        if (e.code === 'Space') { this.keys.add('Space'); if (!e.repeat) this.pressGather(); e.preventDefault(); return; }
         if (e.repeat) return;
         if (e.code === 'KeyM') { this.openMap(); e.preventDefault(); }
         else if (e.code === 'KeyJ') { this.openJournal(); e.preventDefault(); }
         else if (e.code === 'KeyH') { this.openHelp(); e.preventDefault(); }
-        else if (e.code === 'Space') { this.openPause(); e.preventDefault(); }
-        else if (e.code === 'Escape') { if (this.action) this.action = null; }
+        else if (e.code === 'Escape') { this.action = null; this.openPause(); e.preventDefault(); }
       });
       window.addEventListener('keyup', (e) => this.keys.delete(e.code));
       window.addEventListener('blur', () => this.keys.clear());
@@ -1198,6 +1312,8 @@
         this.tapTile(q.x, q.y, q.fx, q.fy);
       });
       $('btn-act').addEventListener('click', () => this.pressE());
+      $('btn-gather').addEventListener('click', () => this.pressGather());
+      $('tasks').addEventListener('click', (e) => { const r = e.target.closest('[data-fold]'); if (r) { r.blur(); this.toggleFold(r.dataset.fold); } });   // 不留焦點，免得空白鍵又按到它
       $('btn-map').addEventListener('click', () => this.openMap());
       $('btn-journal').addEventListener('click', () => this.openJournal());
       $('btn-pause').addEventListener('click', () => this.openPause());
@@ -1223,20 +1339,43 @@
     }
   }
 
-  // ---------- 標題頁 ----------
+  // ---------- 標題頁：三格存檔 ----------
   function summary(s) {
-    if (!s) return '';
     const pr = s.projects || (s.project ? { nova: s.project } : {}), done = pr.nova && pr.nova.done, t = s.flags && s.flags.title === 'head' ? '村長' : '村民';
-    return '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋：' + (done ? '已落成' : '籌備中') +
-      (s.savedAt ? '　（' + new Date(s.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 存）' : '');
+    return {
+      main: '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋' + (done ? '已落成' : '籌備中'),
+      when: s.savedAt ? new Date(s.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 存' : ''
+    };
   }
+  function renderStart(game) {
+    const box = $('slots'); box.innerHTML = '';
+    for (let n = 1; n <= D.SAVE_SLOTS; n++) {
+      const s = Game.readSave(n), el = document.createElement('button'), sm = s ? summary(s) : null;
+      el.type = 'button'; el.className = 'slot' + (n === game.slot ? ' sel' : '') + (s ? '' : ' empty'); el.dataset.slot = n;
+      el.setAttribute('aria-pressed', n === game.slot ? 'true' : 'false');
+      el.innerHTML = '<b>第' + zh(n) + '格</b><span>' + (sm ? esc(sm.main) : '空著，可以開始新的日子') + '</span>' + (sm && sm.when ? '<small>' + esc(sm.when) + '</small>' : '');
+      el.addEventListener('click', () => { game.slot = n; disarm(); renderStart(game); });
+      box.appendChild(el);
+    }
+    const s = Game.readSave(game.slot);
+    $('b-continue').disabled = !s; $('b-continue').textContent = '繼續第' + zh(game.slot) + '格';
+    const bn = $('b-new'); if (!bn.dataset.arm) bn.textContent = s ? '這一格重新開始' : '在這一格開始過日子';
+    const bd = $('b-del'); bd.classList.toggle('hidden', !s); if (!bd.dataset.arm) bd.textContent = '刪掉這一格';
+  }
+  function disarm() { $('b-new').dataset.arm = ''; $('b-del').dataset.arm = ''; $('start-note').textContent = ''; }
   function showStart(game) {
-    const s = Game.readSave();
     $('start').classList.remove('hidden'); $('hud').classList.add('hidden');
-    $('start-save').textContent = s ? summary(s) : '還沒有存檔。';
-    $('b-continue').disabled = !s;
-    const bn = $('b-new'); bn.dataset.arm = ''; bn.textContent = s ? '重新開始' : '開始過日子';
-    $('start-note').textContent = '';
+    disarm(); renderStart(game);
+  }
+  // 標題頁的鍵盤：1–3 或方向鍵選格，Enter 繼續（空格就開始）
+  function startKey(game, e, enter) {
+    const m = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (m && +m[1] <= D.SAVE_SLOTS) { game.slot = +m[1]; disarm(); renderStart(game); e.preventDefault(); return; }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowLeft' || e.code === 'ArrowDown' || e.code === 'ArrowRight') {
+      const d = e.code === 'ArrowUp' || e.code === 'ArrowLeft' ? -1 : 1;
+      game.slot = ((game.slot - 1 + d + D.SAVE_SLOTS) % D.SAVE_SLOTS) + 1; disarm(); renderStart(game); e.preventDefault(); return;
+    }
+    if (enter) { const b = $('b-continue'); (b.disabled ? $('b-new') : b).click(); e.preventDefault(); }
   }
   function boot(hotData) {
     const params = new URLSearchParams(location.search);
@@ -1245,18 +1384,25 @@
     root.RJ = { game, D, U, Game };
     $('loading').classList.add('hidden');
     if (params.get('nobeasts') === '1') game.beastsOn = false;
-    $('b-continue').addEventListener('click', () => { const s = Game.readSave(); if (s) game.load(s); });
+    const want = parseInt(params.get('slot'), 10);
+    game.slot = want >= 1 && want <= D.SAVE_SLOTS ? want : Game.lastSlot();
+    $('b-continue').addEventListener('click', () => { const s = Game.readSave(game.slot); if (s) game.load(s); });
     $('b-new').addEventListener('click', () => {
       const bn = $('b-new');
-      if (Game.readSave() && !bn.dataset.arm) { bn.dataset.arm = '1'; bn.textContent = '再按一次：舊的日子會被蓋掉'; $('start-note').textContent = '舊存檔會被新的一天取代。'; return; }
+      if (Game.readSave(game.slot) && !bn.dataset.arm) { disarm(); bn.dataset.arm = '1'; bn.textContent = '再按一次：第' + zh(game.slot) + '格的舊日子會被蓋掉'; $('start-note').textContent = '這一格的舊存檔會被新的一天取代，別的格子不受影響。'; return; }
       game.newGame();
+    });
+    $('b-del').addEventListener('click', () => {
+      const bd = $('b-del');
+      if (!bd.dataset.arm) { disarm(); bd.dataset.arm = '1'; bd.textContent = '再按一次：真的刪掉第' + zh(game.slot) + '格'; $('start-note').textContent = '刪掉就找不回來了。'; return; }
+      Game.clearSave(game.slot); disarm(); renderStart(game); $('start-note').textContent = '第' + zh(game.slot) + '格清空了。';
     });
     $('b-help').addEventListener('click', () => { $('start').classList.add('hidden'); game.running = true; game.openHelp(); const close = game.closePanel.bind(game); game.closePanel = () => { close(); game.closePanel = close; game.running = false; showStart(game); }; });
     const hot = root.claude && root.claude.hot;
-    if (hot && hot.snapshot) try { hot.snapshot(() => (game.running ? { save: game.serialize() } : {})); } catch (e) { /* 預覽環境沒有就算了 */ }
-    if (hotData && hotData.save) { game.load(hotData.save); return; }
+    if (hot && hot.snapshot) try { hot.snapshot(() => (game.running ? { save: game.serialize(), slot: game.slot } : {})); } catch (e) { /* 預覽環境沒有就算了 */ }
+    if (hotData && hotData.save) { if (hotData.slot) game.slot = hotData.slot; game.load(hotData.save); return; }
     if (params.get('fresh') === '1') { game.newGame(); return; }
-    if (params.get('autostart') === '1') { const s = Game.readSave(); if (s) game.load(s); else game.newGame(); return; }
+    if (params.get('autostart') === '1') { const s = Game.readSave(game.slot); if (s) game.load(s); else game.newGame(); return; }
     showStart(game);
   }
   root.Game = Game;

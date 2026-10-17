@@ -26,21 +26,23 @@
         <div class="bar joy" id="bar-joy"><span>愜</span><i></i></div>
       </div>
     </div>
+    <div id="tasks" aria-label="近日要事"></div>
   </div>
   <div id="tr">
     <canvas id="minimap" width="140" height="140" title="小地圖：點一下開全島圖"></canvas>
     <div class="hudbtns">
       <button id="btn-map" type="button">全島圖<kbd>M</kbd></button>
       <button id="btn-journal" type="button">見聞<kbd>J</kbd></button>
-      <button id="btn-pause" type="button">暫停<kbd>空白</kbd></button>
+      <button id="btn-pause" type="button">暫停<kbd>Esc</kbd></button>
     </div>
   </div>
   <div id="toasts" aria-live="polite"></div>
   <div id="bottom">
     <div id="prompt" class="hidden"></div>
     <div id="bag"></div>
-    <div id="keys">WASD／方向鍵 走 · 點地面 前往 · <kbd>E</kbd> 互動 · <kbd>M</kbd> 全島圖 · <kbd>J</kbd> 見聞 · <kbd>H</kbd> 說明 · <kbd>空白</kbd> 暫停 · <kbd>Esc</kbd> 合上</div>
+    <div id="keys">WASD／方向鍵 走 · 點地面 前往 · <kbd>E</kbd>／<kbd>Enter</kbd> 互動 · <kbd>空白</kbd> 採集 · <kbd>Enter</kbd> 合上 · <kbd>M</kbd> 全島圖 · <kbd>J</kbd> 見聞 · <kbd>H</kbd> 說明 · <kbd>Esc</kbd> 暫停</div>
   </div>
+  <button id="btn-gather" type="button" aria-label="採集">採集</button>
   <button id="btn-act" type="button" aria-label="互動">互動</button>
 </div>
 
@@ -68,14 +70,15 @@
     <div class="series">「寫意」系列</div>
     <h1><span>人間</span><span>塵世</span></h1>
     <p class="intro">一座由字寫成的小島，島上一個村子。早晨有人下田，有人開茶肆；你也是村裡的一個人。去村外找材料、打獵，幫鄰居把手邊的事做成，看村子慢慢多出一間屋、一位鄰人。帶頭的事做多了，大夥會推你當村長；東北的山那邊，還有別的村子。</p>
-    <div id="start-save"></div>
+    <div id="slots" aria-label="存檔（三格）"></div>
     <div class="start-btns">
-      <button id="b-continue" type="button" class="primary">繼續這段日子</button>
-      <button id="b-new" type="button">開始過日子</button>
+      <button id="b-continue" type="button" class="primary">繼續第一格</button>
+      <button id="b-new" type="button">在這一格開始過日子</button>
+      <button id="b-del" type="button" class="hidden">刪掉這一格</button>
       <button id="b-help" type="button">怎麼玩</button>
     </div>
     <p id="start-note"></p>
-    <p class="fine">預設台灣繁體中文 · 存檔只在這個瀏覽器裡</p>
+    <p class="fine">預設台灣繁體中文 · 三格存檔都只在這個瀏覽器裡 · 數字鍵 1–3 選格，Enter 開始</p>
   </div>
 </div>
 <div id="loading">落筆中……</div>

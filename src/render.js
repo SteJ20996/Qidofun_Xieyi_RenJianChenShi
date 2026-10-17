@@ -22,7 +22,7 @@
       this.atlas = new Map();
       this.paper = this.makePaper(); this.pattern = null;
       this.night = document.createElement('canvas');
-      this.camX = 0; this.camY = 0; this.camInit = false; this.shift = 0;
+      this.camX = 0; this.camY = 0; this.camInit = false; this.shift = 0; this.shiftX = 0;
       this.view = { ox: 0, oy: 0, T: 32 };
       this.buildWash(); this.buildMap();
       this.resize();
@@ -131,6 +131,8 @@
       this.refreshMap(false);
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      // 窄螢幕上「近日要事」展開時，畫面往右讓一讓，人不被那一欄蓋住
+      this.shiftX += ((this.w <= 760 && g.tasksR ? g.tasksR / 2 : 0) - this.shiftX) * Math.min(1, dt * 8);
       if (g.scene !== 'out') this.drawInterior(g, dt, now); else this.drawOutdoor(g, dt, now);
       this.drawMinimap(g);
     }
@@ -142,7 +144,7 @@
       const k = Math.min(1, dt * 7);
       this.camX += (cx - this.camX) * k; this.camY += (cy - this.camY) * k;
       this.shift += ((g.panel && w <= 760 ? -(g.panelH || 0) / 2 : 0) - this.shift) * Math.min(1, dt * 8);
-      const ox = Math.round(w / 2 - this.camX * T), oy = Math.round(h / 2 - this.camY * T + this.shift);
+      const ox = Math.round(w / 2 - this.camX * T + this.shiftX), oy = Math.round(h / 2 - this.camY * T + this.shift);
       this.view = { ox, oy, T, scene: 'out' };
       // 宣紙
       if (!this.pattern) this.pattern = ctx.createPattern(this.paper, 'repeat');
@@ -383,7 +385,7 @@
     drawInterior(g, dt, now) {
       const ctx = this.ctx, w = this.w, h = this.h, b = this.world.bldgs[g.scene], it = this.world.interiors[D.BLDGS[g.scene].interior];
       const TI = Math.floor(Math.min(64, (w * 0.9) / it.w, (h * 0.6) / it.h));
-      const ox = Math.round((w - it.w * TI) / 2), oy = Math.round((h - it.h * TI) / 2 + h * 0.02);
+      const ox = Math.round((w - it.w * TI) / 2 + this.shiftX), oy = Math.round((h - it.h * TI) / 2 + h * 0.02);
       this.view = { ox, oy, T: TI, scene: g.scene };
       ctx.fillStyle = '#d9cbac'; ctx.fillRect(0, 0, w, h);
       if (!this.pattern) this.pattern = ctx.createPattern(this.paper, 'repeat');

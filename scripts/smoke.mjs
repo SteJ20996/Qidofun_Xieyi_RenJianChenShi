@@ -565,6 +565,152 @@ try {
   await page.evaluate(() => { const g = H.g; const w = g.world, e = w.pier.end; H.tp(e.x, e.y - w.pier.dir.y); });
   await page.waitForTimeout(700); await shot(page, '11-pier');
 
+  // ---------- 16. 按鍵：Esc 暫停，Enter 打開或合上 ----------
+  await page.evaluate(() => { const g = H.g; g.closePanel(); g.closeMap(); H.setTime(560); const v = g.npcs.by.gui; v.inside = null; v.path = []; const s = g.world.spots.wellSide; v.x = s.x; v.y = s.y; v.destKey = 'x'; const a = H.nextTo(s.x, s.y); H.tp(a.x, a.y); });
+  const title = () => page.evaluate(() => (document.getElementById('panel').classList.contains('hidden') ? '' : document.getElementById('p-title').textContent));
+  await page.keyboard.press('Escape'); const k1 = await title();
+  await page.keyboard.press('Escape'); const k2 = await title();
+  await page.keyboard.press('Enter'); const k3 = await title();
+  await page.keyboard.press('Enter'); const k4 = await title();
+  await page.keyboard.press('KeyM'); const m1 = await page.evaluate(() => H.g.mapOpen); await page.keyboard.press('Enter'); const m2 = await page.evaluate(() => H.g.mapOpen);
+  await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); const k5 = await title();
+  ok('Esc 暫停、再按 Esc 繼續', k1 === '暫停' && k2 === '', [k1, k2]);
+  ok('Enter 打開身邊的對話或選單，再按 Enter 合上', k3 !== '' && k3 !== '暫停' && k4 === '', [k3, k4]);
+  ok('全島圖開著時 Enter 合上', m1 && !m2, [m1, m2]);
+  ok('面板開著時 Esc 先合上面板', k5 === '', k5);
+  await page.evaluate(() => { const g = H.g; g.closePanel(); g.npcs.placeAll(g.day, g.min); });
+
+  // ---------- 18. 空白鍵採集 ----------
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, p = g.player;
+    // 找兩棵今天還沒砍過、旁邊站得住的樹
+    const trees = w.nodes.filter((n) => n.kind === 'wood' && !n.region && !w.usedOf(n, g.day) && H.nextTo(n.x, n.y)).slice(0, 2);
+    const stand = (n) => { const a = H.nextTo(n.x, n.y); H.tp(a.x, a.y); p.fx = Math.sign(n.x - a.x); p.fy = Math.sign(n.y - a.y); p.sta = 100; return g.gatherTarget() === n; };
+    return { ok: trees.length === 2 && stand(trees[0]), ids: trees.map((n) => n.id), wood: g.inv('木') };
+  });
+  await page.keyboard.press('Space'); await page.waitForTimeout(2200);
+  let g1 = await page.evaluate((ids) => { const g = H.g, n = g.world.nodes.find((x) => x.id === ids[0]); return { wood: g.inv('木'), left: g.world.leftOf(n, g.day), panel: !!g.panel, action: !!g.action }; }, r.ids);
+  ok('空白鍵：採身邊面對的那一處（伐木 +1，只採一回）', r.ok && g1.wood === r.wood + 1 && g1.left === 1 && !g1.panel && !g1.action, { r, g1 });
+  const w0 = await page.evaluate((ids) => { const g = H.g, w = g.world, p = g.player, n = w.nodes.find((x) => x.id === ids[1]), a = H.nextTo(n.x, n.y); H.tp(a.x, a.y); p.fx = Math.sign(n.x - a.x); p.fy = Math.sign(n.y - a.y); p.sta = 100; return g.inv('木'); }, r.ids);
+  await page.keyboard.down('Space'); await page.waitForTimeout(4200); await page.keyboard.up('Space'); await page.waitForTimeout(200);
+  g1 = await page.evaluate((ids) => { const g = H.g, n = g.world.nodes.find((x) => x.id === ids[1]); return { wood: g.inv('木'), left: g.world.leftOf(n, g.day), panel: !!g.panel }; }, r.ids);
+  ok('按住空白鍵：一回接一回採，採完就停', g1.wood === w0 + 2 && g1.left === 0 && !g1.panel, { w0, g1 });
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world, s = w.spots.wellSide, n = w.nodes.find((x) => x.id === 'water:well');
+    const a = H.nextTo(n.x, n.y); H.tp(a.x, a.y); g.player.sta = 100;
+    return { water: g.inv('水'), target: g.gatherTarget() && g.gatherTarget().kind };
+  });
+  await page.keyboard.press('Space'); await page.waitForTimeout(1500);
+  g1 = await page.evaluate(() => ({ water: H.g.inv('水'), panel: !!H.g.panel }));
+  ok('井邊按空白鍵直接汲水，不必開面板', r.target === 'water' && g1.water === r.water + 1 && !g1.panel, { r, g1 });
+  r = await page.evaluate(() => {
+    const g = H.g, w = g.world;
+    // 找一塊四周三格內沒有採集處的空地
+    for (let y = 120; y < 220; y++) for (let x = 100; x < 200; x++) {
+      if (!w.walk(x, y)) continue;
+      let clear = true;
+      for (let dy = -1; dy <= 1 && clear; dy++) for (let dx = -1; dx <= 1 && clear; dx++) if (w.nodeOf(x + dx, y + dy) || w.bldgAtDoor(x + dx, y + dy)) clear = false;
+      if (clear) { H.tp(x, y); return { at: [x, y] }; }
+    }
+    return null;
+  });
+  await page.keyboard.press('Space'); await page.waitForTimeout(200);
+  g1 = await page.evaluate(() => ({ panel: H.g.panel ? H.g.panel.spec.title : '', toast: H.toasts() }));
+  ok('身邊沒東西時空白鍵只提醒，不再是暫停', r && !g1.panel && /身邊沒有能採的/.test(g1.toast), g1);
+  r = await page.evaluate(() => ({ keys: document.getElementById('keys').textContent, help: (H.g.openHelp(), H.panelText()) }));
+  await page.evaluate(() => H.g.closePanel());
+  ok('按鍵說明寫了空白鍵採集', /空白\s*採集/.test(r.keys) && /空白鍵.*採集/.test(r.help), r.keys);
+
+  // ---------- 19. 左邊「近日要事」 ----------
+  await page.evaluate(() => { try { localStorage.removeItem(H.D.FOLD_KEY); } catch (e) {} H.g.fold = { all: false }; });
+  r = await page.evaluate(() => {
+    const g = H.g, p = g.player, res = {}, T = () => document.getElementById('tasks').textContent;
+    H.setTime(600); const hf = g.world.bldgs.home.front; H.tp(hf.x, hf.y);
+    for (const id in g.rel) { g.rel[id].met = false; g.rel[id].needDay = 0; }
+    g.flags.electDay = 0; p.mp = 4; p.renown = 6;
+    g.renderTasks(true);
+    res.empty = T();
+    g.rel.ahe.met = true; g.rel.zhou.met = true; p.inv['魚'] = 0; p.inv['木'] = 5;
+    g.renderTasks(true);
+    const rows = [...document.querySelectorAll('#tasks [data-sec="people"] li')].map((e) => ({ t: e.textContent, ok: e.classList.contains('ok') }));
+    res.rows = rows;
+    p.inv['魚'] = 1; g.renderTasks(true);
+    res.aheOk = [...document.querySelectorAll('#tasks [data-sec="people"] li.ok')].map((e) => e.textContent);
+    g.deliver(g.npcs.by.ahe); g.renderTasks(true);
+    res.after = T();
+    res.board = [...document.querySelectorAll('#tasks [data-sec="board"] li')].map((e) => e.textContent);
+    res.title = [...document.querySelectorAll('#tasks [data-sec="title"] li')].map((e) => e.textContent);
+    res.bars = document.querySelectorAll('#tasks [data-sec="title"] .tbar').length;
+    // 棄屋：走到門口看見了才列出來
+    const d = g.world.bldgs.ruinW.door; res.ruinBefore = /林邊棄屋/.test(T()) || !!g.world.explored[g.world.i(d.x, d.y)];
+    H.tp(d.x, d.y + 1); g.renderTasks(true); res.ruinAfter = /修繕林邊棄屋/.test(T());
+    g.flags.electDay = g.day; g.renderTasks(true); res.hot = document.querySelector('#tasks [data-sec="hot"]') ? document.querySelector('#tasks [data-sec="hot"]').textContent : '';
+    g.flags.electDay = 0; g.flags.electAsk = 0;
+    return res;
+  });
+  ok('近日要事：一開始沒認識人，只寫還有幾位沒說過話', /近日要事/.test(r.empty) && /位沒說過話/.test(r.empty) && !/阿禾/.test(r.empty), r.empty);
+  ok('近日要事：列出認識的人今天想要什麼、手上差多少；夠的排前面', r.rows.length >= 2 && r.rows[0].ok && /小舟.*木 ×2.*夠了/.test(r.rows[0].t) && /阿禾.*魚 ×1.*差 1/.test(r.rows[1].t) && r.aheOk.some((t) => /阿禾/.test(t)), r.rows);
+  ok('近日要事：交了東西就改成「今天幫過」', /今天幫過：阿禾/.test(r.after), r.after);
+  ok('近日要事：榜上的事列出材料進度，要村長的另外寫', r.board.some((t) => /南街添屋(還缺 \d+|手上夠了)木 \d\/2石 \d\/2草 \d\/2/.test(t)) && r.board.some((t) => /當上村長才能發起：修井台、開東北山口/.test(t)), r.board);
+  ok('近日要事：名分寫出下一步與還差多少', r.title.some((t) => /村民 → 村長/.test(t)) && r.title.some((t) => /魄力 4\/10.*差 6/.test(t)) && r.title.some((t) => /人望 7\/10.*差 3/.test(t)) && r.bars === 2, r.title);
+  ok('近日要事：棄屋走到了才列出來', !r.ruinBefore && r.ruinAfter, r);
+  ok('近日要事：大夥要推村長時列在「急事」', /急事.*大夥有話想對你說/.test(r.hot), r.hot);
+  await page.evaluate(() => { const g = H.g; const hf = g.world.bldgs.home.front; H.tp(hf.x, hf.y); g.renderTasks(true); });
+  await page.waitForTimeout(400); await shot(page, '21-tasks');
+  r = await page.evaluate(() => {
+    const b = (s) => { const e = document.querySelector(s); if (!e) return null; const q = e.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom }; };
+    return { tasks: b('#tasks'), bag: b('#bag'), clock: b('#clockcard'), vh: innerHeight };
+  });
+  const apart = (a, b) => a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t;
+  ok('近日要事在左邊、時辰卡下面，不壓到背包', r.tasks.l < 40 && r.tasks.t >= r.clock.b && r.tasks.b <= r.vh && apart(r.tasks, r.bag), r);
+  await page.click('#tasks [data-fold="people"]'); await page.waitForTimeout(250);
+  const f1 = await page.evaluate(() => ({ ul: !!document.querySelector('#tasks [data-sec="people"] ul'), head: document.querySelector('#tasks [data-sec="people"] .t-sh').textContent, saved: JSON.parse(localStorage.getItem(H.D.FOLD_KEY) || '{}'), other: !!document.querySelector('#tasks [data-sec="board"] ul') }));
+  await page.click('#tasks [data-fold="all"]'); await page.waitForTimeout(250);
+  const f2 = await page.evaluate(() => ({ secs: document.querySelectorAll('#tasks .t-sec').length, head: document.querySelector('#tasks .t-head').textContent, folded: document.getElementById('tasks').classList.contains('folded') }));
+  await page.click('#tasks [data-fold="all"]'); await page.click('#tasks [data-fold="people"]'); await page.waitForTimeout(250);
+  const f3 = await page.evaluate(() => ({ secs: document.querySelectorAll('#tasks .t-sec').length, ul: !!document.querySelector('#tasks [data-sec="people"] ul'), focus: document.activeElement === document.body }));
+  ok('點段落標題收起那一段，別段照舊，記在瀏覽器裡', !f1.ul && f1.other && /鄰里想要/.test(f1.head) && f1.saved.people === true, f1);
+  ok('點「近日要事」收起整欄，再點展開', f2.secs === 0 && f2.folded && /▸/.test(f2.head) && f3.secs >= 3 && f3.ul, { f2, f3 });
+  ok('點過收合鈕不留焦點（空白鍵不會又按到它）', f3.focus, f3);
+
+  // ---------- 17. 三格存檔 ----------
+  r = await page.evaluate(async () => {
+    const g = H.g, G = RJ.Game, res = {};
+    const wait = (ms) => new Promise((f) => setTimeout(f, ms));
+    g.slot = 1; g.save(); const d1 = G.readSave(1).day;
+    g.slot = 2; g.day = 9; g.save();
+    res.sep = { s1: G.readSave(1).day === d1, s2: G.readSave(2).day === 9, last: G.lastSlot(), oldKey: !!localStorage.getItem(H.D.SAVE_KEY) };
+    // 回到標題頁：三格、選著第二格
+    g.openPause(); H.btn('存檔，回到標題頁'); await wait(50);
+    const slots = [...document.querySelectorAll('#slots .slot')];
+    res.title = { n: slots.length, sel: slots.findIndex((e) => e.classList.contains('sel')) + 1, text: slots.map((e) => e.textContent.slice(0, 12)) };
+    // 數字鍵 3 選第三格（空的）：不能繼續，直接開始新的一天
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3' })); await wait(30);
+    res.third = { cont: document.getElementById('b-continue').disabled, del: document.getElementById('b-del').classList.contains('hidden') };
+    document.getElementById('b-new').click(); await wait(50);
+    res.newGame = { running: g.running, slot: g.slot, day: g.day, saved: !!G.readSave(3), s2: G.readSave(2).day };
+    // 回標題頁刪掉第三格：要按兩次
+    g.openPause(); H.btn('存檔，回到標題頁'); await wait(50);
+    document.getElementById('b-del').click(); const once = !!G.readSave(3);
+    document.getElementById('b-del').click(); res.del = { once, gone: !G.readSave(3), s2: !!G.readSave(2), s1: !!G.readSave(1) };
+    // 選第二格繼續
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2' })); await wait(30);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); await wait(80);
+    res.cont = { running: g.running, slot: g.slot, day: g.day };
+    return res;
+  });
+  ok('三格存檔各存各的；第一格沿用舊的存檔鍵', r.sep.s1 && r.sep.s2 && r.sep.last === 2 && r.sep.oldKey, r.sep);
+  ok('標題頁列出三格，選著上次玩的那一格', r.title.n === 3 && r.title.sel === 2, r.title);
+  ok('空的格子不能繼續、沒有刪除鈕，按一下就開始新的一天', r.third.cont && r.third.del && r.newGame.running && r.newGame.slot === 3 && r.newGame.day === 1 && r.newGame.saved && r.newGame.s2 === 9, r);
+  ok('刪掉一格要按兩次，別的格子不受影響', r.del.once && r.del.gone && r.del.s1 && r.del.s2, r.del);
+  ok('數字鍵選第二格、Enter 繼續', r.cont.running && r.cont.slot === 2 && r.cont.day === 9, r.cont);
+  await page.goto(base + '?slot=1&autostart=1'); await ready(page); await page.evaluate(HELPERS);
+  r = await page.evaluate(() => ({ slot: H.g.slot, day: H.g.day }));
+  ok('網址 ?slot=1 讀第一格', r.slot === 1 && r.day !== 9, r);
+  await page.evaluate(() => { H.g.running = false; H.g.openPause(); H.g.closePanel(); });
+  await page.evaluate(() => { const g = H.g; g.running = true; g.openPause(); H.btn('存檔，回到標題頁'); });
+  await page.waitForTimeout(300); await shot(page, '20-title-slots');
+
   // ---------- 11. 手機 ----------
   const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const mp = await mob.newPage(); watch(mp);
@@ -578,6 +724,18 @@ try {
   ok('手機：右下角有「互動」鈕，夠大', r.act.vis && r.act.w >= 56 && r.act.h >= 56, r.act);
   ok('手機：按鈕與背包格不會太小', r.map.h >= 36 && r.chips >= 30, { map: r.map.h, chips: r.chips });
   ok('手機：頁面不會左右捲', r.scrollW <= r.vw, r);
+  r = await mp.evaluate(() => {
+    const box = (id) => { const e = document.getElementById(id), b = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: b.width, h: b.height, vis: s.display !== 'none', l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+    return { gather: box('btn-gather'), act: box('btn-act'), tasks: box('tasks'), folded: document.getElementById('tasks').classList.contains('folded'), secs: document.querySelectorAll('#tasks .t-sec').length };
+  });
+  ok('手機：「採集」鈕在「互動」上面，夠大、不重疊', r.gather.vis && r.gather.w >= 48 && r.gather.b <= r.act.t, r);
+  ok('手機：近日要事一開始收起來，只佔一小塊', r.folded && r.secs === 0 && r.tasks.h <= 48 && r.tasks.w <= 200, r.tasks);
+  await mp.click('#tasks [data-fold="all"]'); await mp.waitForTimeout(900);
+  r = await mp.evaluate(() => { const b = document.getElementById('tasks').getBoundingClientRect(), R = H.g.r, p = H.g.player; return { secs: document.querySelectorAll('#tasks .t-sec').length, r: b.right, b: b.bottom, vw: innerWidth, vh: innerHeight, px: R.view.ox + (p.rx + 0.5) * R.view.T }; });
+  ok('手機：點一下展開近日要事，不超出螢幕', r.secs >= 3 && r.r <= r.vw && r.b <= r.vh, r);
+  ok('手機：展開時畫面往右讓，人不被蓋住', r.px > r.r + 8 && r.px < r.vw - 8, r);
+  await shot(mp, '22-phone-tasks');
+  await mp.click('#tasks [data-fold="all"]');
   const tapM = await mp.evaluate(() => { const g = H.g, R = g.r, p = g.player; return { x: R.view.ox + (p.x + 0.5) * R.view.T, y: R.view.oy + (p.y + 3.5) * R.view.T, at: [p.x, p.y] }; });
   await mp.touchscreen.tap(tapM.x, tapM.y); await mp.waitForTimeout(1500);
   r = await mp.evaluate(() => [H.g.player.x, H.g.player.y]);

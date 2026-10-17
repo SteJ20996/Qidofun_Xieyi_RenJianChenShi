@@ -5,7 +5,10 @@
   const D = {};
 
   D.MAP_VER = 2;          // 地圖版本：改了生成規則就加一，舊存檔讀進來時會檢查位置（2：東北山谷的蘆灣村、三間棄屋）
-  D.SAVE_KEY = 'xieyi.renjian.save.v1';
+  D.SAVE_KEY = 'xieyi.renjian.save.v1';   // 第一格沿用這個鍵（舊存檔就在第一格），第二、三格加 .2、.3
+  D.SAVE_SLOTS = 3;
+  D.SLOT_KEY = 'xieyi.renjian.slot';       // 上次玩的是第幾格
+  D.FOLD_KEY = 'xieyi.renjian.fold';       // 左邊「近日要事」哪幾段收起來了（只記在這個瀏覽器）
   D.W = 300; D.H = 300;
 
   // ---------- 地形 ----------
