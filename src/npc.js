@@ -12,7 +12,7 @@
       this.x = 0; this.y = 0; this.px = 0; this.py = 0;   // 現在站的格子、上一格（畫面內插用）
       this.path = []; this.prog = 0;
       this.inside = null;    // 在哪間屋裡
-      this.away = false;     // 不在島上（過路貨郎不來的日子）
+      this.away = false;     // 不在這一帶（過路貨郎不來的日子）
       this.destKey = ''; this.dest = null; this.block = null;
       this.fidgetT = 0; this.home = def.home;
       this.arriveDay = -1;   // 搬來那天：先走到新屋
@@ -138,7 +138,7 @@
     // 此刻在做什麼（給對話框與頭上的小字）
     doing(v) {
       if (!v.active) return '';
-      if (v.away) return '不在島上';
+      if (v.away) return '不在這一帶';
       if (v.inside) return v.block ? v.block.act : '在屋裡';
       if (v.path.length && v.dest) {
         if (v.dest.inside) return v.dest.inside === v.home ? '正往家裡走' : '正往' + D.BLDGS[v.dest.inside].name + '去';

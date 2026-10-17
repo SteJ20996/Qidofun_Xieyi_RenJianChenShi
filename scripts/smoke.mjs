@@ -12,6 +12,7 @@ const { chromium } = pw;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = process.argv[2] || 'file://' + path.join(root, 'index.html');
+const SEED = process.env.SMOKE_SEED || '1016';   // 主要的測試用固定種子（1016：舊存檔用的那張圖，大江兩岸）
 const out = process.argv[3] || path.join(root, 'shots');
 fs.mkdirSync(out, { recursive: true });
 const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined;   // 字體從 Google Fonts 來；有代理就走代理
@@ -34,13 +35,13 @@ const HELPERS = () => {
   window.H = {
     g, D,
     // 找一塊空曠、野獸站得住的草地（四周 r 格都行）
-    openGround(r) { const w = g.world, B = g.beasts; for (const i of w.habitats['牛'].concat(w.habitats['兔'])) { const x = i % 300, y = (i / 300) | 0; let ok = true; for (let dy = -r; dy <= r && ok; dy++) for (let dx = -r; dx <= r && ok; dx++) if (!B.canStand(null, x + dx, y + dy)) ok = false; if (ok) return { x, y }; } return null; },
+    openGround(r) { const w = g.world, B = g.beasts; for (const i of w.habitats['牛'].concat(w.habitats['兔'])) { const x = i % RJ.D.W, y = (i / RJ.D.W) | 0; let ok = true; for (let dy = -r; dy <= r && ok; dy++) for (let dx = -r; dx <= r && ok; dx++) if (!B.canStand(null, x + dx, y + dy)) ok = false; if (ok) return { x, y }; } return null; },
     run(sec) { for (let k = 0; k < sec * 10; k++) { g.beasts.update(0.1, g); g.player.atkT = Math.max(0, g.player.atkT - 0.1); } },
     tp(x, y) { const p = g.player; g.scene = 'out'; p.x = p.px = x; p.y = p.py = y; p.path = []; p.prog = 0; g.pending = null; g.walkTarget = null; g.camSnap = true; g.closePanel(); g.world.explore(x, y, D.EXPLORE_R); },
     sim(m) { for (let k = 0; k < m; k++) g.tickTime(1); },
     setTime(min) { g.min = min; g.npcs.placeAll(g.day, g.min); },
     nextTo(x, y) { const w = g.world; for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) if (w.walk(x + dx, y + dy)) return { x: x + dx, y: y + dy }; return null; },
-    gatherAt(node) { const a = node.kind === 'rice' ? null : H.nextTo(node.x, node.y); if (a) H.tp(a.x, a.y); else { const i = node.tiles.find((t) => g.world.walk(t % 300, (t / 300) | 0)); H.tp(i % 300, (i / 300) | 0); } g.startGather(node); if (g.action) { g.action.t = g.action.dur; g.advance(0.0001); } },
+    gatherAt(node) { const a = node.kind === 'rice' ? null : H.nextTo(node.x, node.y); if (a) H.tp(a.x, a.y); else { const i = node.tiles.find((t) => g.world.walk(t % RJ.D.W, (t / RJ.D.W) | 0)); H.tp(i % RJ.D.W, (i / RJ.D.W) | 0); } g.startGather(node); if (g.action) { g.action.t = g.action.dur; g.advance(0.0001); } },
     btn(label) { if (g.panel) g.renderPanel(); const b = [...document.querySelectorAll('#p-btns .pbtn')].findIndex((e) => e.textContent.indexOf(label) >= 0 && !e.disabled); if (b < 0) return false; g.pressButton(b); return true; },
     panelText() { return document.getElementById('panel').classList.contains('hidden') ? '' : document.getElementById('panel').textContent; },
     toasts() { return document.getElementById('toasts').textContent; }
@@ -49,12 +50,12 @@ const HELPERS = () => {
 
 try {
   // ---------- 開局 ----------
-  await page.goto(base + '?fresh=1');
+  await page.goto(base + '?fresh=1&seed=' + SEED);
   await ready(page); await page.waitForTimeout(1200);
   await page.evaluate(HELPERS);
   await shot(page, '01-start');
   let r = await page.evaluate(() => { const g = H.g, w = g.world, p = g.player; return { W: w.W, H: w.H, walk: w.walk(p.x, p.y), problems: g.gen.problems, front: w.bldgs.home.front, at: [p.x, p.y], day: g.day, min: g.min }; });
-  ok('地圖 300×300', r.W === 300 && r.H === 300, [r.W, r.H]);
+  ok('地圖 800×800', r.W === 800 && r.H === 800, [r.W, r.H]);
   ok('生成沒有問題', r.problems.length === 0, r.problems);
   ok('從自己屋外開始', r.walk && r.at[0] === r.front.x && r.at[1] === r.front.y, r.at);
 
@@ -70,23 +71,24 @@ try {
     const push = async (code, ms) => { window.dispatchEvent(new KeyboardEvent('keydown', { code })); await wait(ms); window.dispatchEvent(new KeyboardEvent('keyup', { code })); await wait(150); };
     // 牆：站在茶肆東牆外，往西推
     H.tp(b.x + b.w, b.y + 1); await push('KeyA', 500); res.wall = g.player.x === b.x + b.w;
-    // 海：找一格沙岸、西邊是海
+    // 水：找一格走得到的岸、西邊是水
     let sx = -1, sy = -1;
-    for (let y = 150; y < 250 && sx < 0; y++) for (let x = 5; x < 150; x++) { if (w.at(x, y) === T.SAND && w.at(x - 1, y) === T.SHALLOW && w.walk(x + 1, y)) { sx = x; sy = y; break; } }
+    for (let y = 5; y < w.H - 5 && sx < 0; y++) for (let x = 5; x < w.W - 5; x++) { if (g.gen.reachMain[w.i(x, y)] && w.walk(x, y) && w.at(x - 1, y) === T.SHALLOW && w.walk(x + 1, y)) { sx = x; sy = y; break; } }
     H.tp(sx, sy); await push('KeyA', 500); res.sea = g.player.x === sx;
     // 樹：西邊是樹
     let tx = -1, ty = -1;
-    for (let y = 120; y < 220 && tx < 0; y++) for (let x = 40; x < 140; x++) { if (w.at(x, y) === T.TREE && w.walk(x + 1, y) && w.walk(x + 2, y)) { tx = x + 1; ty = y; break; } }
+    for (let y = 5; y < w.H - 5 && tx < 0; y++) for (let x = 5; x < w.W - 5; x++) { if (w.at(x, y) === T.TREE && g.gen.reachMain[w.i(x + 1, y)] && w.walk(x + 1, y) && w.walk(x + 2, y)) { tx = x + 1; ty = y; break; } }
     H.tp(tx, ty); await push('KeyA', 500); res.tree = g.player.x === tx;
     // 溪：不能踩進去
     let cx = -1, cy = -1;
-    for (let y = 180; y < 230 && cx < 0; y++) for (let x = 150; x < 200; x++) { if (w.at(x, y) === T.STREAM && w.walk(x - 1, y) && w.walk(x - 2, y)) { cx = x - 1; cy = y; break; } }
+    const vc = g.gen.vc;
+    for (let y = vc.y - 40; y < vc.y + 40 && cx < 0; y++) for (let x = vc.x; x < vc.x + 50; x++) { if (w.at(x, y) === T.STREAM && w.walk(x - 1, y) && w.walk(x - 2, y)) { cx = x - 1; cy = y; break; } }
     H.tp(cx, cy); await push('KeyD', 500); res.stream = g.player.x === cx;
     // 牆角：斜走不能穿
     res.corner = !w.canStep(b.x - 1, b.y, 1, -1) && !w.canStep(b.x + b.w, b.y + b.h - 1, -1, 1);
     return res;
   });
-  ok('牆擋得住', r.wall); ok('海走不進去', r.sea); ok('樹擋得住', r.tree); ok('溪只能走橋', r.stream); ok('斜走不穿牆角', r.corner);
+  ok('牆擋得住', r.wall); ok('水走不進去', r.sea); ok('樹擋得住', r.tree); ok('溪只能走橋', r.stream); ok('斜走不穿牆角', r.corner);
 
   // ---------- 2. 都走得到 ----------
   r = await page.evaluate(() => {
@@ -95,11 +97,12 @@ try {
     const can = (x, y) => { const hf = from(x, y); return !!w.pathPlayer(hf.x, hf.y, x, y) || (hf.x === x && hf.y === y); };
     const canNext = (x, y) => { const hf = from(x, y); return !!w.pathNextTo(hf.x, hf.y, x, y) || !!w.pathNextTo(vr.x, vr.y, x, y); };
     for (const id in w.bldgs) if (!can(w.bldgs[id].front.x, w.bldgs[id].front.y)) bad.push('門前 ' + id);
-    for (const n of w.nodes) if (!(w.walk(n.x, n.y) ? can(n.x, n.y) : canNext(n.x, n.y)) && !n.tiles.some((i) => can(i % 300, (i / 300) | 0))) bad.push('採集 ' + n.id);
+    for (const n of w.nodes) if (!(w.walk(n.x, n.y) ? can(n.x, n.y) : canNext(n.x, n.y)) && !n.tiles.some((i) => can(i % RJ.D.W, (i / RJ.D.W) | 0))) bad.push('採集 ' + n.id);
     for (const k in w.spots) if (!can(w.spots[k].x, w.spots[k].y)) bad.push('地點 ' + k);
     if (!canNext(w.well.x, w.well.y)) bad.push('井'); if (!canNext(w.board.x, w.board.y)) bad.push('榜');
     for (const s of w.market.stalls) if (!canNext(s.x, s.y)) bad.push('攤');
-    let bridges = 0; for (let i = 0; i < w.N; i++) if (w.t[i] === H.D.T.BRIDGE) { bridges++; if (!can(i % 300, (i / 300) | 0)) bad.push('橋 ' + (i % 300) + ',' + ((i / 300) | 0)); }
+    // 村子附近的橋都走得到；野外的獨木橋有的在對岸，本來就走不到
+    let bridges = 0; for (let i = 0; i < w.N; i++) if (w.t[i] === H.D.T.BRIDGE && Math.hypot(i % RJ.D.W - g.gen.vc.x, ((i / RJ.D.W) | 0) - g.gen.vc.y) < 70) { bridges++; if (!can(i % RJ.D.W, (i / RJ.D.W) | 0)) bad.push('橋 ' + (i % RJ.D.W) + ',' + ((i / RJ.D.W) | 0)); }
     const far = w.nodes.filter((n) => n.far).length;
     return { bad, nodes: w.nodes.length, far, bridges };
   });
@@ -156,8 +159,8 @@ try {
   // 草地被踩多了，留下小徑
   r = await page.evaluate(() => {
     const g = H.g, w = g.world, T = H.D.T; let i = -1;
-    for (let k = 200 * 300 + 100; k < w.N; k++) if (w.t[k] === T.GRASS && w.foot[k] === 0) { i = k; break; }
-    const x = i % 300, y = (i / 300) | 0;
+    for (let k = w.i(g.gen.vc.x, g.gen.vc.y - 30); k < w.N; k++) if (w.t[k] === T.GRASS && w.foot[k] === 0) { i = k; break; }
+    const x = i % RJ.D.W, y = (i / RJ.D.W) | 0;
     for (let n = 0; n < H.D.TRAIL_AT - 1; n++) w.stepOn(x, y);
     const before = w.t[i]; w.stepOn(x, y);
     return { before, after: w.t[i], trail: T.TRAIL, inSet: w.trails.has(i) };
@@ -395,7 +398,7 @@ try {
     g.openFurn(furn('S')); H.btn('燉肉飯'); res.stew = { full: Math.round(p.full), hp: Math.round(p.hp), meat: g.inv('肉') };
     g.openFurn(furn('Q')); H.btn('研一份骨粉'); res.meal = g.inv('骨粉');
     g.exitBuilding();
-    const f = w.nodes.find((n) => n.id === 'rice:f2'), i = f.tiles.find((t) => w.walk(t % 300, (t / 300) | 0)); H.tp(i % 300, (i / 300) | 0);
+    const f = w.nodes.find((n) => n.id === 'rice:f2'), i = f.tiles.find((t) => w.walk(t % RJ.D.W, (t / RJ.D.W) | 0)); H.tp(i % RJ.D.W, (i / RJ.D.W) | 0);
     const per0 = w.perOf(f, g.day), c = g.candidates().find((x) => x.type === 'fert'); if (c) g.act(c);
     res.fert = { had: !!c, per0, per1: w.perOf(f, g.day), tomorrow: w.perOf(f, g.day + 1), later: w.perOf(f, g.day + 2), meal: g.inv('骨粉') };
     return res;
@@ -456,7 +459,7 @@ try {
   await page.waitForTimeout(500); await shot(page, '16-pass-blocked');
   r = await page.evaluate(() => {
     const g = H.g, w = g.world, p = g.player, res = {}, hf = w.bldgs.home.front, lw = w.spots.luWell;
-    let near = null; for (const i of w.pass.tiles) { const x = i % 300, y = (i / 300) | 0; for (let d = 0; d < 8 && !near; d++) { const nx = x + U.DX[d], ny = y + U.DY[d]; if (w.walk(nx, ny) && !w.inValley(nx, ny) && w.pathPlayer(hf.x, hf.y, nx, ny)) near = { x: nx, y: ny }; } if (near) break; }
+    let near = null; for (const i of w.pass.tiles) { const x = i % RJ.D.W, y = (i / RJ.D.W) | 0; for (let d = 0; d < 8 && !near; d++) { const nx = x + U.DX[d], ny = y + U.DY[d]; if (w.walk(nx, ny) && !w.inValley(nx, ny) && w.pathPlayer(hf.x, hf.y, nx, ny)) near = { x: nx, y: ny }; } if (near) break; }
     H.tp(near.x, near.y); res.rubbleCand = g.candidates().some((c) => c.type === 'rubble');
     res.blocked = !w.pathPlayer(hf.x, hf.y, lw.x, lw.y);
     // 不是村長：發起不了
@@ -507,8 +510,9 @@ try {
     p.weapon = '拳'; p.inv = { '木': 2 }; g.openTalk(N.by.lu); H.btn('請魯生削一根木棍'); g.closePanel(); res.club = p.weapon;
     p.weapon = '獵刀';
     // 蘆灣村的人照自己的作息過日子
-    N.stuck = 0; const pos0 = ['ge', 'hu', 'xian'].map((id) => N.by[id].inside || N.by[id].x + ',' + N.by[id].y); H.sim(120);
-    res.moved = ['ge', 'hu', 'xian'].map((id) => N.by[id].inside || N.by[id].x + ',' + N.by[id].y).some((s, k) => s !== pos0[k]); res.stuck = N.stuck;
+    N.stuck = 0; const seen = new Set(), at = () => ['ge', 'hu', 'xian'].map((id) => N.by[id].inside || N.by[id].x + ',' + N.by[id].y).join('|');
+    for (let k = 0; k < 12; k++) { seen.add(at()); H.sim(10); }
+    res.moved = seen.size > 1; res.stuck = N.stuck;
     return res;
   });
   ok('石虎送獵刀、阿線縫皮襖、葛老收米', r.weapon === '獵刀' && r.armor && !r.inv['骨'] && !r.inv['皮'] && !r.inv['米'], r);
@@ -711,10 +715,53 @@ try {
   await page.evaluate(() => { const g = H.g; g.running = true; g.openPause(); H.btn('存檔，回到標題頁'); });
   await page.waitForTimeout(300); await shot(page, '20-title-slots');
 
+  // ---------- 20. 四種地勢：種子挑地勢，每一種都能好好過日子 ----------
+  const typeSeeds = await page.evaluate(() => { const out = {}; for (let s = 1; Object.keys(out).length < 4; s++) { const t = RJ.WorldGen ? RJ.WorldGen.typeOf(s) : window.WorldGen.typeOf(s); if (!out[t]) out[t] = s; } return out; });
+  for (const [type, seed] of Object.entries(typeSeeds)) {
+    await page.goto(base + '?fresh=1&nobeasts=1&seed=' + seed); await ready(page); await page.evaluate(HELPERS);
+    r = await page.evaluate(() => {
+      const g = H.g, w = g.world, N = g.npcs, res = { type: g.gen.type, seed: g.gen.seed, probs: g.gen.problems };
+      res.glyph = H.D.TERR[H.D.T.DEEP].ch === g.gen.geo.water;
+      res.label = document.getElementById('btn-map').textContent.indexOf(g.gen.geo.mapName) === 0 && document.querySelector('#mapview h2').textContent === g.gen.geo.mapName;
+      const s = RJ.Game.readSave(g.slot); res.saved = !!s && s.seed === g.gen.seed && s.mapType === g.gen.type;
+      res.journal = g.journal.some((e) => e.t.indexOf(g.gen.geo.name) >= 0);
+      // 遠處的採集地，從家門口走得到
+      const hf = w.bldgs.home.front; res.farMiss = [];
+      for (const id in w.areas) { const a = w.areas[id]; if (!a.far) continue; const n = w.nodes.find((q) => q.area === id); if (!n) { res.farMiss.push(id + '（沒有採集點）'); continue; }
+        const ok = w.walk(n.x, n.y) ? w.pathPlayer(hf.x, hf.y, n.x, n.y, w.N) : w.pathNextTo(hf.x, hf.y, n.x, n.y); if (!ok) res.farMiss.push(id); }
+      // 村民過一整天
+      N.stuck = 0; N.cornerCuts = 0; H.setTime(360); const home = {};
+      for (let m = 360; m < 1440 + 300; m++) { g.tickTime(1); if (Math.floor(g.min) === 1185 && !Object.keys(home).length) for (const v of N.list) if (v.here) home[v.id] = v.inside; }
+      res.stuck = N.stuck; res.cuts = N.cornerCuts;
+      res.home = Object.entries(home).every(([id, b]) => b === { ahe: 'ahe', zhou: 'fish', lu: 'wood', gui: 'tea', qing: 'herb', yun: 'inn', ge: 'ghead', hu: 'hunter', xian: 'weave' }[id]);
+      return res;
+    });
+    const geoName = { island: '海島', plateau: '高原', river: '大江兩岸', lake: '巨湖周圍' }[type];
+    ok(geoName + '（種子 ' + seed + '）：地圖生成沒有問題', r.type === type && r.seed === seed && r.probs.length === 0, r.probs);
+    ok(geoName + '：大水寫成「' + { island: '海', plateau: '湖', river: '江', lake: '湖' }[type] + '」、地圖鈕叫對名字、存檔記著種子、見聞錄寫了地勢', r.glyph && r.label && r.saved && r.journal, r);
+    ok(geoName + '：遠處的採集地從家門口都走得到', r.farMiss.length === 0, r.farMiss);
+    ok(geoName + '：村民過一整天沒人卡住、晚上都回家', r.stuck === 0 && r.cuts === 0 && r.home, { stuck: r.stuck, cuts: r.cuts, home: r.home });
+    await page.evaluate(() => { const g = H.g, v = g.world.areas.north; H.setTime(600); H.tp(v.x, v.y + 10); });
+    await page.waitForTimeout(700); await shot(page, '23-' + type + '-north');
+    // 全圖只框走過的那一塊；點走過的地方會走過去
+    await page.evaluate(() => { const g = H.g, w = g.world, hf = w.bldgs.home.front; H.tp(hf.x, hf.y); for (const id of ['north', 'west', 'meadow', 'eastwood', 'cape']) { const a = w.areas[id]; w.explore(a.x, a.y, 14); } g.r.refreshMap(true); });
+    await page.keyboard.press('KeyM'); await page.waitForTimeout(400);
+    r = await page.evaluate(() => { const g = H.g, m = g.mapInfo; return { k: m.k, x0: m.x0, y0: m.y0, S: m.S, open: g.mapOpen }; });
+    const tgt = await page.evaluate(() => { const g = H.g, m = g.mapInfo, a = g.world.areas.meadow, rc = document.getElementById('mapcv').getBoundingClientRect(); return { x: rc.left + (a.x - m.x0 + 0.5) * m.k, y: rc.top + (a.y - m.y0 + 0.5) * m.k }; });
+    await page.mouse.click(tgt.x, tgt.y); await page.waitForTimeout(150);
+    const walking = await page.evaluate(() => H.g.player.path.length > 20);
+    await shot(page, '24-' + type + '-map');
+    await page.keyboard.press('KeyM');
+    ok(geoName + '：全圖框住走過的地方（放大過），點遠處走得過去', r.open && r.k > 0.9 && r.x0 >= 0 && r.y0 >= 0 && walking, { r, walking });
+  }
+  // 沒指定種子：每開一局都抓一個新種子
+  r = await page.evaluate(() => { const g = H.g, a = (g.newGame(), g.gen.seed), b = (g.newGame(), g.gen.seed); return { a, b }; });
+  ok('沒指定種子時，每開一局都是新的種子', r.a !== r.b && r.a >= 100000 && r.b >= 100000, r);
+
   // ---------- 11. 手機 ----------
   const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const mp = await mob.newPage(); watch(mp);
-  await mp.goto(base + '?fresh=1'); await ready(mp); await mp.waitForTimeout(1000); await mp.evaluate(HELPERS);
+  await mp.goto(base + '?fresh=1&seed=' + SEED); await ready(mp); await mp.waitForTimeout(1000); await mp.evaluate(HELPERS);
   await shot(mp, '12-phone');
   r = await mp.evaluate(() => {
     const box = (id) => { const e = document.getElementById(id), b = e.getBoundingClientRect(), s = getComputedStyle(e); return { w: b.width, h: b.height, vis: s.display !== 'none' && s.visibility !== 'hidden', l: b.left, r: b.right, t: b.top, bt: b.bottom }; };

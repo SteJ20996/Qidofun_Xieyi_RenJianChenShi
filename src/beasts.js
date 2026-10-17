@@ -6,6 +6,8 @@
   const VILLAGE_R = 34;          // 村子這一圈野獸不進來（拱田的野豬例外）
   const LEASH = 26;              // 離自己的窩太遠就回頭
   const SAFE_SPAWN = 18;         // 不在人眼前憑空冒出來
+  const NEAR_SPAWN = 95;         // 地圖大：補野獸時挑人附近（這個距離內）的棲地，人走到哪裡都有野獸
+  const FAR_DROP = 150;          // 離人這麼遠的野獸收回山裡（拱田的那頭除外）
 
   class Beasts {
     constructor(world) { this.world = world; this.list = []; this.seq = 1; this.kills = 0; this.bites = 0; }
@@ -33,11 +35,15 @@
       return b;
     }
     count(type) { return this.list.filter((b) => b.type === type && !b.dead && !b.raid).length; }
-    // 補足各種野獸的數量（開局、讀檔、天亮；入夜多放兩匹狼）
+    // 補足各種野獸的數量（開局、讀檔、天亮、入夜多放兩匹狼，平常隔一陣子也補一次）
+    // 離人太遠的先收回去，再從人附近的棲地補上；附近沒有棲地（例如人在山谷裡）就從整張圖挑
     populate(player, night) {
       const hab = this.world.habitats, W = this.world.W;
+      if (player) this.list = this.list.filter((b) => b.raid || b.dead || Math.hypot(b.x - player.x, b.y - player.y) < FAR_DROP);
       for (const type in D.BEASTS) {
-        const cap = D.BEASTS[type].n + (type === '狼' && night ? 2 : 0), list = hab[type] || [];
+        const cap = D.BEASTS[type].n + (type === '狼' && night ? 2 : 0), all = hab[type] || [];
+        let list = all;
+        if (player) { const near = all.filter((i) => { const d = Math.hypot(i % W - player.x, ((i / W) | 0) - player.y); return d >= SAFE_SPAWN + 4 && d <= NEAR_SPAWN; }); if (near.length >= 4) list = near; }
         let tries = 0;
         while (this.count(type) < cap && tries++ < 200 && list.length) {
           const i = list[Math.floor(Math.random() * list.length)], x = i % W, y = (i / W) | 0;
@@ -85,7 +91,14 @@
           if (mode === 'chase') dir = this.toward(b, p.x, p.y, 1);
           else if (mode === 'flee') dir = this.toward(b, p.x, p.y, -1);
           else if (mode === 'home' || mode === 'leave') dir = this.toward(b, b.home.x, b.home.y, 1);
-          else if (mode === 'raid') { const f = b.raidAt; if (U.cheb(b.x, b.y, f.x, f.y) > 0) dir = this.toward(b, f.x, f.y, 1); else if (b.wait <= 0) { b.wait = 2 + Math.random() * 3; dir = this.randomStep(b, f, 2); } }
+          else if (mode === 'raid') {
+            const f = b.raidAt;
+            if (U.cheb(b.x, b.y, f.x, f.y) > 0) {
+              // 照事先找好的路走（林子、溪會擋住直直衝過去的野豬），走不通再直直衝
+              if (b.route) { while (b.route.length && b.route[0].x === b.x && b.route[0].y === b.y) b.route.shift(); const n = b.route[0]; if (n && U.cheb(b.x, b.y, n.x, n.y) === 1 && this.canStep(b, b.x, b.y, n.x - b.x, n.y - b.y)) dir = [n.x - b.x, n.y - b.y]; }
+              if (!dir) dir = this.toward(b, f.x, f.y, 1);
+            } else if (b.wait <= 0) { b.wait = 2 + Math.random() * 3; dir = this.randomStep(b, f, 2); }
+          }
           else if (b.wait <= 0) { b.wait = 1.5 + Math.random() * 4; dir = this.randomStep(b, b.home, 9); }
           if (mode === 'leave' && Math.hypot(b.x - this.vc.x, b.y - this.vc.y) > VILLAGE_R + 4) { b.dead = 1; continue; }   // 逃出村子就回山裡了
           if (dir) { b.next = { x: b.x + dir[0], y: b.y + dir[1] }; b.prog = 0; }
@@ -131,6 +144,7 @@
       const s = this.world.nearestWalk(sx, sy);
       const b = this.spawn('豬', s.x, s.y, { raid: field.id, raidAt: { x: fx, y: fy }, raidDay: day });
       b.home = { x: s.x, y: s.y };
+      b.route = this.world.pathPlayer(s.x, s.y, fx, fy, 20000);
       return b;
     }
     raider() { return this.list.find((b) => b.raid && !b.dead) || null; }

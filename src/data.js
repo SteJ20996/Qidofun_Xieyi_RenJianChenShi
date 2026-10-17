@@ -4,12 +4,21 @@
   'use strict';
   const D = {};
 
-  D.MAP_VER = 2;          // 地圖版本：改了生成規則就加一，舊存檔讀進來時會檢查位置（2：東北山谷的蘆灣村、三間棄屋）
+  D.MAP_VER = 3;          // 地圖版本：改了生成規則就加一，舊存檔讀進來時會檢查位置（2：東北山谷的蘆灣村、三間棄屋；3：八百見方，種子挑地勢）
   D.SAVE_KEY = 'xieyi.renjian.save.v1';   // 第一格沿用這個鍵（舊存檔就在第一格），第二、三格加 .2、.3
   D.SAVE_SLOTS = 3;
   D.SLOT_KEY = 'xieyi.renjian.slot';       // 上次玩的是第幾格
   D.FOLD_KEY = 'xieyi.renjian.fold';       // 左邊「近日要事」哪幾段收起來了（只記在這個瀏覽器）
-  D.W = 300; D.H = 300;
+  D.W = 800; D.H = 800;   // 地圖固定八百見方；地勢由種子挑（見 D.GEO）
+
+  // ---------- 地勢：種子挑一種 ----------
+  // water：大水寫成什麼字；mapName：M 打開的那張圖叫什麼；cape：村東那處水邊捕魚地的名字
+  D.GEO = {
+    island: { name: '海島', water: '海', mapName: '全島圖', cape: '東岬', about: '四面是海的大島，村子在南岸的海灣邊。' },
+    plateau: { name: '高原', water: '湖', mapName: '全圖', cape: '湖東岸', about: '一層一層的高原，崖壁之間有坡道相通；村子在高原湖的北岸。' },
+    river: { name: '大江兩岸', water: '江', mapName: '全圖', cape: '東灘', about: '一條大江橫過這片地，村子在北岸；對岸要坐船才過得去。' },
+    lake: { name: '巨湖周圍', water: '湖', mapName: '全圖', cape: '東岬', about: '一座大湖，湖裡有島；村子在北岸，沿著湖岸走得到對面。' }
+  };
 
   // ---------- 地形 ----------
   // walk：人能不能走；cost：村民尋路的代價（小徑最便宜，田最貴）
@@ -46,6 +55,8 @@
   def(26, 'SPRING', { ch: '泉', show: 1, a: 1, ink: '#2f5f70', size: 1.0, wash: [120, 166, 168, 0.5] });
   def(27, 'SHARD', { ch: '瓦', show: 1, a: 0.55, ink: '#6a5a4a', size: 0.7, jit: 3, wash: [150, 130, 108, 0.16] });     // 棄屋塌掉的牆
   def(28, 'RUBBLE', { ch: '坍', show: 1, a: 0.92, ink: '#4a3f36', size: 0.9, jit: 2, wash: [120, 108, 96, 0.3] });    // 山口崩下來的石頭
+  def(29, 'CLIFF', { ch: '崖', show: 1, a: 0.8, ink: '#5a4e44', size: 0.84, jit: 1, wash: [128, 112, 96, 0.3] });      // 高原上一層一層的崖壁
+  def(30, 'RAMP', { ch: '坡', walk: true, cost: 2.6, show: 0.55, a: 0.5, ink: '#7a6a52', size: 0.66, wash: [184, 164, 128, 0.22] });   // 崖壁之間能走的坡道
   D.T = T; D.TERR = TERR;
   D.isWater = (t) => t === T.DEEP || t === T.SHALLOW || t === T.STREAM || t === T.SPRING;
 
@@ -54,7 +65,7 @@
   D.CORE_ITEMS = 7;   // 前七樣總是顯示在背包列；後面的有了才顯示
   D.ITEM_INFO = {
     '米': '田裡收的米。可以在自己的灶上煮成飯，也可以送人。',
-    '魚': '溪邊、渡口或海邊收的魚。烤了好吃，也是阿禾想要的。',
+    '魚': '溪邊、渡口或{水}邊收的魚。烤了好吃，也是阿禾想要的。',
     '木': '林子裡伐的木頭。修漁具、蓋屋都用得上。',
     '石': '石坡上撿的石頭。打地基用。',
     '草': '草地上割的草。能當草藥，也能當茅草蓋屋頂。',
@@ -94,7 +105,7 @@
   // ---------- 共同建設（榜上的村中事、棄屋的修繕） ----------
   // need：材料；mp：完成時長的魄力；req：'head' 要當上村長才能發起
   D.PROJECTS = {
-    nova: { name: '南街添屋', need: { '木': 2, '石': 2, '草': 2 }, mp: 5, about: '魯生要在南街蓋一間屋。島外有位陶匠想搬來，屋蓋好了她就來。' },
+    nova: { name: '南街添屋', need: { '木': 2, '石': 2, '草': 2 }, mp: 5, about: '魯生要在南街蓋一間屋。外地有位陶匠想搬來，屋蓋好了她就來。' },
     well: { name: '修井台', need: { '石': 3, '木': 1 }, mp: 2, req: 'head', about: '井台裂了，汲水時總灑掉一半。砌一圈新石台，井每天能多汲兩桶。' },
     pass: { name: '開東北山口', need: { '木': 4, '石': 6, '草': 2 }, mp: 4, req: 'head', about: '東北的山口崩了，石頭把路堵死。搭木架、撬開坍石、鋪上碎石，就能走到山那邊的蘆灣村。' },
     ruinW: { name: '修繕林邊棄屋', need: { '木': 3, '石': 2, '草': 2 }, mp: 3, ruin: true, about: '補牆、換門、鋪新茅草，林邊就多一處能歇腳的屋子。' },
@@ -217,9 +228,9 @@
     },
     {
       id: 'yun', name: '雲客', ch: '客', ink: '#3e4b6e', home: 'inn', need: { item: '茶', n: 1 },
-      about: '住在客棧的外地人，喜歡沿街走走。', helped: '喝了你的茶，會告訴你島上一處好地方。',
+      about: '住在客棧的外地人，喜歡沿街走走。', helped: '喝了你的茶，會告訴你這一帶一處好地方。',
       sched: [[0, 'in', '睡著', 'sleep'], [420, 'in', '慢慢起身', 'home'], [480, ['wander', 'pierEnd', 'bridgeE', 'wellSide', 'boardFront'], '沿街走走', 'walk'], [660, 'in:tea', '在茶肆吃午飯', 'tea'],
-        [750, 'boardFront', '在讀榜', 'board'], [810, ['wander', 'market2', 'teaFront', 'pierEnd'], '逛集', 'market'], [1080, 'pierEnd', '在渡口看海', 'sea'], [1140, 'in', '回客棧歇著', 'home'], [1290, 'in', '睡著', 'sleep']]
+        [750, 'boardFront', '在讀榜', 'board'], [810, ['wander', 'market2', 'teaFront', 'pierEnd'], '逛集', 'market'], [1080, 'pierEnd', '在渡口看{水}', 'sea'], [1140, 'in', '回客棧歇著', 'home'], [1290, 'in', '睡著', 'sleep']]
     },
     {
       id: 'tao', name: '陶娘', ch: '陶', ink: '#8a4a2a', home: 'nova', need: { item: '米', n: 2 }, late: true,
@@ -230,8 +241,8 @@
     // 過路貨郎：只在他來的日子出現，從渡口上岸、在集上擺攤、傍晚搭船走
     {
       id: 'fan', name: '老范', ch: '販', ink: '#5a4a7a', home: null, visitor: true, need: { item: '米', n: 2 },
-      about: '搭船往來各島的貨郎，隔幾天來村集擺一回攤。', helped: '商路開了：往後每三天來一回。',
-      sched: [[0, 'away', '不在島上', 'away'], [420, 'pierEnd', '剛下船', 'walk'], [450, 'marketP', '在集上擺攤', 'market'], [1020, 'pierEnd', '收攤回船上', 'walk'], [1075, 'away', '搭船走了', 'away']]
+      about: '搭船往來各地的貨郎，隔幾天來村集擺一回攤。', helped: '商路開了：往後每三天來一回。',
+      sched: [[0, 'away', '不在這一帶', 'away'], [420, 'pierEnd', '剛下船', 'walk'], [450, 'marketP', '在集上擺攤', 'market'], [1020, 'pierEnd', '收攤回船上', 'walk'], [1075, 'away', '搭船走了', 'away']]
     },
     // 蘆灣村（東北山谷）：山口打通前，他們在山那邊過自己的日子
     {
@@ -311,12 +322,12 @@
       house: '陶娘搬來了，改天我去替她看看，搬家最累人。'
     },
     yun: {
-      hello: ['我叫雲客，走過不少地方，這座島我還沒看夠。', '你也出來走走？', '這村子的路彎彎曲曲，倒比城裡的街好走。'],
-      walk: '這條路彎來彎去，走著走著就到了。', board: '南街要添屋？這村子還在長呢。', market: '集上的東西不多，人倒是熱鬧。', sea: '從渡口看出去，海是一層一層的。', tea: '桂婆的茶，我在別處沒喝過。', home: '天晚了，回客棧歇歇腿。',
-      need1: '想念桂婆的茶了。你若有一包茶，分我一些，我告訴你些島上的事。',
+      hello: ['我叫雲客，走過不少地方，這一帶我還沒看夠。', '你也出來走走？', '這村子的路彎彎曲曲，倒比城裡的街好走。'],
+      walk: '這條路彎來彎去，走著走著就到了。', board: '南街要添屋？這村子還在長呢。', market: '集上的東西不多，人倒是熱鬧。', sea: '從渡口看出去，{水}面一層一層的。', tea: '桂婆的茶，我在別處沒喝過。', home: '天晚了，回客棧歇歇腿。',
+      need1: '想念桂婆的茶了。你若有一包茶，分我一些，我告訴你些這一帶的事。',
       need: '茶喝完了。再有一包茶的話，我還有別的事可以告訴你。',
       thanks1: '好茶！作為回報，跟你說個地方：',
-      thanks: '這包茶我收下了。再說個地方：', thanksNone: '這包茶我收下了。島上我知道的地方，你都去過了。',
+      thanks: '這包茶我收下了。再說個地方：', thanksNone: '這包茶我收下了。這一帶我知道的地方，你都去過了。',
       done: '今天的茶夠喝了。',
       house: '我在榜上看著它從無到有，如今真住進人了。'
     },
@@ -330,7 +341,7 @@
       house: '這間屋是大家一起湊出來的，我會好好住。'
     },
     fan: {
-      hello: ['我是老范，跑船賣貨的。這島我隔幾天來一回。', '來看看，刀、藥膏，都是對岸帶來的。', '今天風順，船來得早。'],
+      hello: ['我是老范，跑船賣貨的。這裡我隔幾天來一回。', '來看看，刀、藥膏，都是對岸帶來的。', '今天風順，船來得早。'],
       walk: '船靠岸了，貨得一擔一擔挑上來。', market: '刀、藥膏，要的趁早；皮、肉、骨粉我也收，價錢比集上好。', home: '今天的生意做完了。',
       need1: '這一趟路上的乾糧吃光了。你要是有米，給我兩把，回頭我常來。',
       need: '路上還得吃，再給我兩把米吧。',
@@ -400,15 +411,27 @@
     bamboo: { name: '竹溪', kind: 'wood', tip: '青溪上游東岸有片竹林，竹子也能當木料。' },
     eastwood: { name: '東林', kind: 'wood', tip: '過了溪往東走，有片東林，很少人去。' },
     meadow: { name: '西南草甸', kind: 'grass', tip: '村子西南有片草甸，草又多又嫩，青嵐說那裡的草藥最好。' },
-    cape: { name: '東岬', kind: 'fish', tip: '島的最東頭有個岬角，浪大，魚也肥。' },
+    cape: { name: '{岬}', kind: 'fish', tip: '往東沿著{水}邊走，有一處{岬}，浪大，魚也肥。' },
     westcreek: { name: '西澗', kind: 'fish', tip: '西邊的西澗水清，魚多，就是要走一段路。' },
     lucove: { name: '蘆灣', kind: 'fish', tip: '蘆灣村就在灣邊，水淺魚多。' }
   };
-  // 不是採集處的地名（全島圖上寫名字、雲客會說起）
+  // 不是採集處的地名（地圖上寫名字、雲客會說起）
   D.PLACES = {
     luwan: { name: '蘆灣村', tip: '東北的山後面從前有個蘆灣村，山口崩了以後就斷了往來。哪天山口打通了，可以去看看。' },
     gate: { name: '東北山口', tip: '' }
   };
+
+  // ---------- 地勢用語：字串裡的 {水}、{岬} 換成這張圖的說法（海、江、湖……） ----------
+  const GEO_SLOTS = [];
+  (function collect(o) {
+    for (const k in o) { const v = o[k]; if (typeof v === 'string') { if (/\{.\}/.test(v)) GEO_SLOTS.push([o, k, v]); } else if (v && typeof v === 'object') collect(v); }
+  })({ ITEM_INFO: D.ITEM_INFO, PROJECTS: D.PROJECTS, NPCS: D.NPCS, TALK: D.TALK, GOSSIP: D.GOSSIP, AREAS: D.AREAS, PLACES: D.PLACES, RUIN_LOOT: D.RUIN_LOOT });
+  D.applyGeo = function (geo) {
+    const words = { '水': geo.water, '岬': geo.cape };
+    for (const [o, k, v] of GEO_SLOTS) o[k] = v.replace(/\{(.)\}/g, (m, w) => words[w] || m);
+    TERR[T.DEEP].ch = geo.water;   // 大水寫成「海」「江」或「湖」
+  };
+  D.applyGeo(D.GEO.island);
 
   root.D = D;
 })(typeof window !== 'undefined' ? window : globalThis);

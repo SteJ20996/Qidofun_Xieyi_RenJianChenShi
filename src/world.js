@@ -34,6 +34,7 @@
       this.trails = new Set();
       this.explored = new Uint8Array(this.N);
       this.exploreDirty = [];
+      this.ex = { x0: 1e9, y0: 1e9, x1: -1, y1: -1 };   // 走過的地方的外框（全圖只框這一塊）
       this.uses = {};
       this.bonus = { rice: 0, fish: 0 };
       this.novaBuilt = false;
@@ -68,10 +69,10 @@
       const p = this.find(this.i(sx, sy), this.i(tx, ty), this.npcCost, { diag: true, minCost: 1, maxNodes: 60000 });
       return p ? this.toXY(p) : null;
     }
-    // 玩家點地圖：最短路
-    pathPlayer(sx, sy, tx, ty) {
+    // 玩家點地圖：最短路（在全圖上點遠處時，搜尋的格子數放寬）
+    pathPlayer(sx, sy, tx, ty, maxNodes) {
       if (sx === tx && sy === ty) return [];
-      const p = this.find(this.i(sx, sy), this.i(tx, ty), this.playerCost, { diag: true, minCost: 1, maxNodes: 90000 });
+      const p = this.find(this.i(sx, sy), this.i(tx, ty), this.playerCost, { diag: true, minCost: 1, maxNodes: maxNodes || 90000 });
       return p ? this.toXY(p) : null;
     }
     // 走到某一格旁邊（那一格本身不能走：人、門、井、樹……）
@@ -92,7 +93,9 @@
       if (this.foot[i] >= D.TRAIL_AT) { this.t[i] = T.TRAIL; this.trails.add(i); this.changed.push(i); }
     }
     explore(px, py, r) {
-      const r2 = r * r;
+      const r2 = r * r, e = this.ex;
+      if (px - r < e.x0) e.x0 = Math.max(0, px - r); if (py - r < e.y0) e.y0 = Math.max(0, py - r);
+      if (px + r > e.x1) e.x1 = Math.min(this.W - 1, px + r); if (py + r > e.y1) e.y1 = Math.min(this.H - 1, py + r);
       for (let y = Math.max(0, py - r); y <= Math.min(this.H - 1, py + r); y++) for (let x = Math.max(0, px - r); x <= Math.min(this.W - 1, px + r); x++) {
         const dx = x - px, dy = y - py; if (dx * dx + dy * dy > r2) continue;
         const i = this.i(x, y); if (!this.explored[i]) { this.explored[i] = 1; this.exploreDirty.push(i); }
@@ -143,6 +146,11 @@
       this.restored.add(id);
       return true;
     }
+    exploredBox() {
+      const e = this.ex;
+      if (e.x1 < 0) { const v = this.gen.vc; return { x0: v.x - 40, y0: v.y - 40, x1: v.x + 40, y1: v.y + 40 }; }
+      return e;
+    }
     inValley(x, y) { return this.inb(x, y) && !!this.gen.inValley[this.i(x, y)]; }
     bldgAtDoor(x, y) { return this.inb(x, y) ? this.doorAt.get(this.i(x, y)) || null : null; }
     isOpen(id) { return id !== 'nova' || this.novaBuilt; }
@@ -174,7 +182,11 @@
       if (!o || !sameMap) return;   // 地圖改過：踩出的小徑與走過的地方作廢，其他照舊
       if (Array.isArray(o.foot)) for (let k = 0; k + 1 < o.foot.length; k += 2) { const i = o.foot[k]; if (i >= 0 && i < this.N) this.foot[i] = o.foot[k + 1]; }
       if (Array.isArray(o.trails)) for (const i of o.trails) { if (this.t[i] === T.GRASS || this.t[i] === T.FLOWER) { this.t[i] = T.TRAIL; this.trails.add(i); } }
-      if (o.explored) { this.explored = U.rleDecode(o.explored, this.N); }
+      if (o.explored) {
+        this.explored = U.rleDecode(o.explored, this.N);
+        const e = this.ex;
+        for (let i = 0; i < this.N; i++) if (this.explored[i]) { const x = i % this.W, y = (i / this.W) | 0; if (x < e.x0) e.x0 = x; if (x > e.x1) e.x1 = x; if (y < e.y0) e.y0 = y; if (y > e.y1) e.y1 = y; }
+      }
     }
   }
 

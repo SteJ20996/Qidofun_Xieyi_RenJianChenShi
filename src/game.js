@@ -41,14 +41,14 @@
 
   class Game {
     constructor() {
-      this.gen = root.WorldGen.generate();
-      this.world = new root.World(this.gen);
-      this.npcs = new root.Villagers(this.world);
+      // 地圖等開局或讀檔時才照種子生成（每一格存檔有自己的種子）
+      this.gen = null; this.world = null;
+      this.npcs = new root.Villagers(null);
       this.npcs.onSettled = (v) => this.onTaoSettled(v);
       this.npcs.visitDay = (d) => this.visitDay(d);
-      this.beasts = new root.Beasts(this.world);
-      this.beastsOn = true;
-      this.r = new root.Renderer($('world'), $('minimap'), this.world);
+      this.beasts = new root.Beasts(null);
+      this.beastsOn = true; this.beastT = 0;
+      this.r = new root.Renderer($('world'), $('minimap'), null);
       this.keys = new Set();
       this.running = false; this.paused = false; this.panel = null; this.mapOpen = false;
       this.timeScale = 1; this.saveT = 0; this.hudT = 0; this.camSnap = true;
@@ -61,7 +61,7 @@
       requestAnimationFrame((t) => this.frame(t));
     }
     reset() {
-      const hf = this.world.bldgs.home.front;
+      const hf = this.world ? this.world.bldgs.home.front : { x: 0, y: 0 };
       this.day = 1; this.min = D.START_MIN; this.scene = 'out';
       this.player = { x: hf.x, y: hf.y, px: hf.x, py: hf.y, fx: 0, fy: 1, path: [], prog: 0, hp: 100, full: 72, sta: 90, joy: 60,
         inv: { '米': 1 }, coins: 12, renown: 0, courage: 0, mp: 0, weapon: '拳', armor: false, atkT: 0, wellT: -999, restT: -999 };
@@ -93,18 +93,32 @@
     isNight() { return this.min >= 1140 || this.min < 330; }
 
     // ---------- 開始、讀檔、存檔 ----------
+    // 換到某個種子的地圖：同一個種子不重新生成；地勢用語（海、江、湖……）跟著換
+    useSeed(seed) {
+      seed = seed >>> 0;
+      if (!this.gen || this.gen.seed !== seed) {
+        this.gen = root.WorldGen.generate(seed);
+        if (this.gen.problems.length) console.warn('地圖有問題：', this.gen.problems.slice(0, 5));
+      }
+      D.applyGeo(this.gen.geo);
+      const n = this.gen.geo.mapName;
+      document.querySelectorAll('.mapname').forEach((e) => { e.textContent = n; });
+      $('mapview').setAttribute('aria-label', n); $('minimap').title = '小地圖：點一下開' + n;
+    }
     freshWorld() {
-      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.world = this.world;
-      this.beasts = new root.Beasts(this.world);
+      this.world = new root.World(this.gen); this.npcs.world = this.world; this.r.setWorld(this.world);
+      this.beasts = new root.Beasts(this.world); this.ruinTiles = null; this.beastT = 0;
     }
     // 棄屋的格子（畫面上沒修好的牆畫淡一點）
     ruinAt(i) {
       if (!this.ruinTiles) { this.ruinTiles = new Map(); for (const id of RUINS) { const b = this.world.bldgs[id]; for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) this.ruinTiles.set(this.world.i(x, y), id); } }
       const id = this.ruinTiles.get(i); return !!id && !this.projects[id].done;
     }
-    newGame() {
-      this.reset();
+    // 新的一天：沒給種子就隨手抓一個，地勢由種子決定
+    newGame(seed) {
+      this.useSeed(seed === undefined || seed === null || isNaN(seed) ? root.WorldGen.randomSeed() : seed);
       this.freshWorld();
+      this.reset();
       const vc = this.gen.vc;
       this.world.explore(vc.x, vc.y, 40);
       this.world.explore(this.player.x, this.player.y, D.EXPLORE_R);
@@ -113,7 +127,7 @@
       if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.applyBonus();
       this.r.refreshMap(true); this.r.camInit = false;
-      this.log('第一日。你住在村南的小屋，門前的小徑彎彎曲曲通到井邊。');
+      this.log('第一日。你住在村南的小屋，門前的小徑彎彎曲曲通到井邊。這一帶是' + this.gen.geo.name + '：' + this.gen.geo.about);
       this.start();
       this.toast('清早，村裡的人陸續出門了。走近村民，按 E 和他們說話。', 6000);
       this.save();
@@ -122,7 +136,7 @@
     serialize() {
       const p = this.player;
       return {
-        v: 2, mapVer: D.MAP_VER, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
+        v: 3, mapVer: D.MAP_VER, seed: this.gen.seed, mapType: this.gen.type, savedAt: Date.now(), day: this.day, min: this.min, scene: this.scene,
         player: { x: p.x, y: p.y, fx: p.fx, fy: p.fy, hp: p.hp, full: p.full, sta: p.sta, joy: p.joy, inv: p.inv, coins: p.coins, renown: p.renown, courage: p.courage,
           mp: p.mp, weapon: p.weapon, armor: p.armor, wellT: p.wellT, restT: p.restT },
         rel: this.rel, projects: this.projects, project: this.projects.nova, flags: this.flags, journal: this.journal.slice(-80),
@@ -138,10 +152,13 @@
     static lastSlot() { try { const n = parseInt(localStorage.getItem(D.SLOT_KEY), 10); return n >= 1 && n <= D.SAVE_SLOTS ? n : 1; } catch (e) { return 1; } }
     static readSave(n) { try { const s = localStorage.getItem(Game.slotKey(n || Game.lastSlot())); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
     static clearSave(n) { try { localStorage.removeItem(Game.slotKey(n)); return true; } catch (e) { return false; } }
+    // 讀檔：照存檔的種子鋪地圖；舊存檔沒有種子，就用 1016 鋪一張新地圖，人回到自家門口，背包、人情、村中事照舊
     load(s) {
-      this.reset();
+      const seed = typeof s.seed === 'number' ? s.seed >>> 0 : root.WorldGen.LEGACY_SEED;
+      this.useSeed(seed);
       this.freshWorld();
-      const same = s.mapVer === D.MAP_VER;
+      this.reset();
+      const same = s.mapVer === D.MAP_VER && s.seed === seed;
       this.world.load(s.world || {}, same);
       this.day = Math.max(1, s.day | 0); this.min = U.clamp(+s.min || D.START_MIN, 0, 1439.9);
       const p = this.player, sp = s.player || {};
@@ -176,13 +193,13 @@
       if (this.scene !== 'out' && (!this.world.bldgs[this.scene] || !this.world.isOpen(this.scene))) this.scene = 'out';
       let x = sp.x | 0, y = sp.y | 0, moved = false;
       if (this.scene === 'out') {
-        if (!same && !this.world.walk(x, y)) { const hf = this.world.bldgs.home.front; x = hf.x; y = hf.y; moved = true; }
+        if (!same) { const hf = this.world.bldgs.home.front; x = hf.x; y = hf.y; moved = true; }
         else if (!this.world.walk(x, y)) { const q = this.world.nearestWalk(x, y); x = q.x; y = q.y; moved = true; }
       } else {
         const it = this.interior(); if (!it.walk(x, y) || it.cell(x, y) === 'D') { x = it.entry.x; y = it.entry.y; }
       }
       p.x = p.px = x; p.y = p.py = y; p.path = []; p.prog = 0;
-      if (moved) this.log('（地圖改過了，你被挪到了走得到的地方，背包照舊。）');
+      if (moved) this.log(same ? '（地圖改過了，你被挪到了走得到的地方，背包照舊。）' : '（地圖改過了：這一帶現在是' + this.gen.geo.name + '。你回到自家門口，背包、人情、村中事都照舊。）');
       if (!same) { this.world.explore(this.gen.vc.x, this.gen.vc.y, 40); }
       if (this.scene === 'out') this.world.explore(x, y, D.EXPLORE_R);
       this.applyBonus();
@@ -197,8 +214,8 @@
     frame(ts) {
       const dt = Math.min(0.1, (ts - this.last) / 1000); this.last = ts;
       const now = ts / 1000;
-      if (this.running && !this.paused && !this.panel && !this.mapOpen) this.advance(dt * this.timeScale);
-      if (this.running) {
+      if (this.running && this.world && !this.paused && !this.panel && !this.mapOpen) this.advance(dt * this.timeScale);
+      if (this.running && this.world) {
         this.r.draw(this, dt, now);
         this.hudT -= dt; if (this.hudT <= 0) { this.hudT = 0.2; this.updateHud(); }
         this.saveT += dt; if (this.saveT > 20) { this.saveT = 0; this.save(); }
@@ -211,7 +228,11 @@
       this.movePlayer(dt);
       const p = this.player;
       p.atkT = Math.max(0, p.atkT - dt); this.hurtT = Math.max(0, this.hurtT - dt);
-      if (this.beastsOn) this.beasts.update(dt, this);
+      if (this.beastsOn) {
+        this.beasts.update(dt, this);
+        this.beastT += dt;
+        if (this.beastT > 25 && this.scene === 'out') { this.beastT = 0; this.beasts.populate(this.player, this.isNight()); }   // 人走遠了，身邊也要有野獸
+      }
       if (this.keys.has('KeyE') && this.scene === 'out' && p.atkT <= 0 && !this.panel) { const b = this.beastNear(); if (b) this.attack(b); }   // 按住 E 連著打
       for (const f of this.fx) f.t += dt;
       this.fx = this.fx.filter((f) => f.t < 0.9);
@@ -813,7 +834,7 @@
           if (id) {
             this.flags.tips[id] = true;
             const a = id === 'luwan' ? D.PLACES.luwan : this.world.areas[id];
-            line = (first ? t.thanks1 : t.thanks) + a.tip + '（全島圖上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip);
+            line = (first ? t.thanks1 : t.thanks) + a.tip + '（' + this.gen.geo.mapName + '上畫了個圈）'; this.log('雲客說起' + a.name + '：' + a.tip);
           } else line = t.thanksNone;
           break;
         }
@@ -1092,7 +1113,8 @@
         const projs = VILLAGE_PROJECTS.concat(RUINS).filter((id) => this.projects[id].started || this.projects[id].done).map((id) => D.PROJECTS[id].name + (this.projects[id].done ? '（完成）' : '')).join('、');
         return {
           title: '見聞錄', glyph: '錄', glyphInk: '#51473b', sub: '第' + zh(this.day) + '日 ' + hhmm(this.min),
-          body: '<h3>自己</h3><p class="meta">名分：' + ladder + (nextT ? '<br>下一步：' + (nextT.how || nextT.locked) : '') + '</p>' +
+          body: '<p class="meta">這一帶：' + this.gen.geo.name + '（' + esc(this.gen.geo.about) + '）　種子 ' + this.gen.seed + '</p>' +
+            '<h3>自己</h3><p class="meta">名分：' + ladder + (nextT ? '<br>下一步：' + (nextT.how || nextT.locked) : '') + '</p>' +
             '<p class="meta">命 ' + Math.round(p.hp) + '　銅錢 ' + p.coins + ' 文　手上：' + p.weapon + (p.armor ? '　身上：皮襖' : '') + '</p>' +
             '<p class="meta">魄力 ' + p.mp + '（帶頭做公共的事時增長：村中建設、修棄屋、趕走拱田的野豬、開商路、走進鄰村）<br>人望 ' + p.renown + '（街坊對你幫忙的認可）　膽氣 ' + p.courage + '（第一次在遠處採集時增長' + (far.length ? '；去過：' + far.join('、') : '') + '）</p>' +
             '<p class="meta">村中事：' + (projs || '還沒有') + '</p>' +
@@ -1104,9 +1126,10 @@
     openHelp() {
       this.openPanel(() => ({
         title: '怎麼過日子', glyph: '人', glyphInk: '#b4392a',
-        body: '<p>你是島上村子裡的一個「人」。村民照自己的作息過日子：早上下田、開茶肆，中午歇腳，午後趕集，傍晚回家。</p>' +
-          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>Enter</kbd> 也能互動；對話、面板、地圖開著時，<kbd>Enter</kbd> 合上。<kbd>空白鍵</kbd> 採集身邊的林子、石灘、草叢、田、水邊或井（面對的那一處優先），按住會一回接一回採。<kbd>M</kbd> 全島圖，<kbd>J</kbd> 見聞錄，<kbd>Esc</kbd> 暫停（面板開著時先合上面板）。手機：點地面走路，右下角「互動」，上面那顆「採集」。</p>' +
+        body: '<p>你是村子裡的一個「人」。村民照自己的作息過日子：早上下田、開茶肆，中午歇腳，午後趕集，傍晚回家。</p>' +
+          '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>Enter</kbd> 也能互動；對話、面板、地圖開著時，<kbd>Enter</kbd> 合上。<kbd>空白鍵</kbd> 採集身邊的林子、石灘、草叢、田、水邊或井（面對的那一處優先），按住會一回接一回採。<kbd>M</kbd> ' + (this.gen ? this.gen.geo.mapName : '全圖') + '（只框走過的那一塊），<kbd>J</kbd> 見聞錄，<kbd>Esc</kbd> 暫停（面板開著時先合上面板）。手機：點地面走路，右下角「互動」，上面那顆「採集」。</p>' +
           '<p>畫面左邊的「近日要事」列出今天認識的人想要什麼、手上夠不夠，榜上的事湊到哪裡，離下一個名分還差多少。點「近日要事」收起整欄，點段落標題收起那一段。</p>' +
+          '<h3>地勢</h3><p>每開一局，種子會挑一種地勢：海島、高原、大江兩岸或巨湖周圍，地圖都是八百見方。村子本身的樣子不變，四周的山水每一局都不同。高原上一層一層的「崖」爬不上去，找「坡」走上走下；溪上每隔一段有獨木橋；大江的對岸要坐船（還沒做）。見聞錄最上面寫著這一局的地勢與種子。</p>' +
           '<h3>過一天</h3><p>到林子伐木、到石灘撿石、割草、收米、捕魚、到井邊汲水。每一處每天能收的次數有限（紅點是還能收的），隔天恢復；採集會花力氣。</p>' +
           '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子。</p>' +
           '<h3>野外</h3><p>野兔、土撥鼠見人就跑；野鹿、野羊、野牛被打才還手；野豬、野狼少見，靠近就撲上來，夜裡的狼更兇。打到的皮、肉、骨可以賣、可以吃（灶上烤）、骨頭能在家裡的臼研成骨粉肥田。命用完會昏倒，醒來在家裡。人跑得比野獸快，打不過就跑。</p>' +
@@ -1171,7 +1194,7 @@
       setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, ms || 2600);
     }
     updateHud(force) {
-      if (!this.running) return;
+      if (!this.running || !this.world) return;
       const p = this.player;
       $('dayname').textContent = '第' + zh(this.day) + '日'; $('period').textContent = periodOf(this.min);
       $('hhmm').textContent = hhmm(this.min); $('weather').textContent = this.raining() ? '雨' : (this.min >= 1140 || this.min < 300 ? '夜' : '晴');
@@ -1323,11 +1346,11 @@
       $('bag').addEventListener('click', (e) => { const b = e.target.closest('[data-item]'); if (b) this.openItem(b.dataset.item); });
       $('mapcv').addEventListener('pointerdown', (e) => {
         if (!this.mapInfo || this.scene !== 'out') return;
-        const rc = $('mapcv').getBoundingClientRect(), x = Math.floor((e.clientX - rc.left) / this.mapInfo.k), y = Math.floor((e.clientY - rc.top) / this.mapInfo.k);
+        const rc = $('mapcv').getBoundingClientRect(), x = Math.floor(this.mapInfo.x0 + (e.clientX - rc.left) / this.mapInfo.k), y = Math.floor(this.mapInfo.y0 + (e.clientY - rc.top) / this.mapInfo.k);
         const W = this.world;
         if (!W.inb(x, y) || !W.explored[W.i(x, y)]) { this.toast('那裡還沒走過，地圖上是空白的。'); return; }
         const tgt = W.walk(x, y) ? { x, y } : W.nearestWalk(x, y);
-        const path = W.pathPlayer(this.player.x, this.player.y, tgt.x, tgt.y);
+        const path = W.pathPlayer(this.player.x, this.player.y, tgt.x, tgt.y, W.N);
         if (!path) { this.toast('從這裡走不到那裡。'); return; }
         this.walk(path, null); this.drawMapView();
         this.toast('出發了。按 M 合上地圖，或邊走邊看。', 2000);
@@ -1342,8 +1365,9 @@
   // ---------- 標題頁：三格存檔 ----------
   function summary(s) {
     const pr = s.projects || (s.project ? { nova: s.project } : {}), done = pr.nova && pr.nova.done, t = s.flags && s.flags.title === 'head' ? '村長' : '村民';
+    const geo = D.GEO[root.WorldGen.typeOf(typeof s.seed === 'number' ? s.seed : root.WorldGen.LEGACY_SEED)];
     return {
-      main: '第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋' + (done ? '已落成' : '籌備中'),
+      main: geo.name + (s.mapVer === D.MAP_VER ? '' : '（舊存檔，讀進來會換新地圖）') + '　第' + zh(s.day) + '日 ' + periodOf(s.min) + '　' + t + '　人望 ' + ((s.player && s.player.renown) | 0) + '　魄力 ' + ((s.player && s.player.mp) | 0) + '　南街新屋' + (done ? '已落成' : '籌備中'),
       when: s.savedAt ? new Date(s.savedAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' 存' : ''
     };
   }
@@ -1361,6 +1385,11 @@
     $('b-continue').disabled = !s; $('b-continue').textContent = '繼續第' + zh(game.slot) + '格';
     const bn = $('b-new'); if (!bn.dataset.arm) bn.textContent = s ? '這一格重新開始' : '在這一格開始過日子';
     const bd = $('b-del'); bd.classList.toggle('hidden', !s); if (!bd.dataset.arm) bd.textContent = '刪掉這一格';
+  }
+  // 鋪地圖要一兩秒：先把「落筆中」蓋上，讓畫面有空畫出來，再生成
+  function withLoading(text, fn) {
+    const el = $('loading'); el.textContent = text; el.classList.remove('hidden');
+    setTimeout(() => { try { fn(); } finally { el.classList.add('hidden'); } }, 40);
   }
   function disarm() { $('b-new').dataset.arm = ''; $('b-del').dataset.arm = ''; $('start-note').textContent = ''; }
   function showStart(game) {
@@ -1381,16 +1410,18 @@
     const params = new URLSearchParams(location.search);
     let game;
     try { game = new Game(); } catch (e) { $('loading').textContent = '生成地圖時出了錯：' + e.message; throw e; }
-    root.RJ = { game, D, U, Game };
+    root.RJ = { game, D, U, Game, WorldGen: root.WorldGen };
     $('loading').classList.add('hidden');
     if (params.get('nobeasts') === '1') game.beastsOn = false;
     const want = parseInt(params.get('slot'), 10);
     game.slot = want >= 1 && want <= D.SAVE_SLOTS ? want : Game.lastSlot();
-    $('b-continue').addEventListener('click', () => { const s = Game.readSave(game.slot); if (s) game.load(s); });
+    const askSeed = parseInt(params.get('seed'), 10);   // 網址指定種子（測試用）：新的一天用這個種子
+    const fresh = () => withLoading('落筆中……鋪一片新的山水', () => game.newGame(isNaN(askSeed) ? undefined : askSeed));
+    $('b-continue').addEventListener('click', () => { const s = Game.readSave(game.slot); if (s) withLoading('落筆中……', () => game.load(s)); });
     $('b-new').addEventListener('click', () => {
       const bn = $('b-new');
       if (Game.readSave(game.slot) && !bn.dataset.arm) { disarm(); bn.dataset.arm = '1'; bn.textContent = '再按一次：第' + zh(game.slot) + '格的舊日子會被蓋掉'; $('start-note').textContent = '這一格的舊存檔會被新的一天取代，別的格子不受影響。'; return; }
-      game.newGame();
+      fresh();
     });
     $('b-del').addEventListener('click', () => {
       const bd = $('b-del');
@@ -1401,8 +1432,8 @@
     const hot = root.claude && root.claude.hot;
     if (hot && hot.snapshot) try { hot.snapshot(() => (game.running ? { save: game.serialize(), slot: game.slot } : {})); } catch (e) { /* 預覽環境沒有就算了 */ }
     if (hotData && hotData.save) { if (hotData.slot) game.slot = hotData.slot; game.load(hotData.save); return; }
-    if (params.get('fresh') === '1') { game.newGame(); return; }
-    if (params.get('autostart') === '1') { const s = Game.readSave(game.slot); if (s) game.load(s); else game.newGame(); return; }
+    if (params.get('fresh') === '1') { fresh(); return; }
+    if (params.get('autostart') === '1') { const s = Game.readSave(game.slot); if (s) withLoading('落筆中……', () => game.load(s)); else fresh(); return; }
     showStart(game);
   }
   root.Game = Game;

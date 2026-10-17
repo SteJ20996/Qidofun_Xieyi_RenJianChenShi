@@ -1,4 +1,4 @@
-// render.js —— 水墨畫面：宣紙、淡彩、滲墨的字、曲曲的小徑、晨昏夜雨；屋內；小地圖與全島圖
+// render.js —— 水墨畫面：宣紙、淡彩、滲墨的字、曲曲的小徑、晨昏夜雨；屋內；小地圖與全圖（海島叫全島圖）
 (function (root) {
   'use strict';
   const U = root.U, D = root.D, K = D.T, TERR = D.TERR;   // K：地形代號（T 留給格子大小）
@@ -6,19 +6,20 @@
   const INK = '#1c1a17', INK2 = '#51473b', RED = '#b4392a', PAPER = '#efe5cf';
   const BODY_INK = { home: '#7a4a2a', ahe: '#5a5a2a', tea: '#3f6a40', herb: '#2f6450', wood: '#6a4425', inn: '#3e4b6e', fish: '#2c5866', nova: '#8a4a2a',
     ruinW: '#7a6a5a', ruinN: '#7a6a5a', ruinS: '#7a6a5a', ghead: '#5a4a2a', hunter: '#2f4a3a', weave: '#7a3a5a' };
-  // 全島圖的顏色
+  // 全圖的顏色
   const MAPC = {
     DEEP: [128, 160, 160], SHALLOW: [160, 188, 182], SAND: [232, 216, 172], GRASS: [226, 220, 186], DIRT: [216, 196, 156], PATH: [190, 154, 104], TRAIL: [204, 176, 128],
     FIELD: [212, 206, 130], STREAM: [110, 156, 164], BRIDGE: [150, 104, 64], TREE: [160, 180, 128], FOREST: [118, 146, 98], BAMBOO: [150, 186, 120], ROCK: [168, 162, 150],
     MOUNTAIN: [128, 122, 116], WALL: [104, 76, 56], DOOR: [170, 60, 44], BODY: [150, 120, 92], FLOWER: [226, 200, 186], PLOT: [214, 170, 120], WELL: [60, 100, 120],
-    BOARD: [120, 80, 50], STALL: [170, 120, 80], GRAVEL: [196, 190, 176], HERB: [110, 150, 80], PIER: [150, 104, 64], SPRING: [70, 120, 150]
+    BOARD: [120, 80, 50], STALL: [170, 120, 80], GRAVEL: [196, 190, 176], HERB: [110, 150, 80], PIER: [150, 104, 64], SPRING: [70, 120, 150],
+    SHARD: [150, 130, 108], RUBBLE: [120, 108, 96], CLIFF: [128, 104, 84], RAMP: [204, 180, 136]
   };
 
   class Renderer {
     constructor(cv, mini, world) {
       this.cv = cv; this.ctx = cv.getContext('2d');
       this.mini = mini; this.mctx = mini.getContext('2d');
-      this.world = world;
+      this.world = world || null;   // 還沒開局時沒有世界；開局、讀檔時用 setWorld 換上
       this.atlas = new Map();
       this.paper = this.makePaper(); this.pattern = null;
       this.night = document.createElement('canvas');
@@ -86,12 +87,15 @@
       ctx.fillStyle = color || INK2; ctx.fillText(text, px, py);
     }
 
+    // 換一個世界（新開局、讀檔）：地圖大小固定，只重畫內容
+    setWorld(world) { this.world = world; this.camInit = false; }   // 開局、讀檔接著會整張重畫
     // ---------- 淡彩底：一格一像素，放大時平滑內插，就像水彩暈開 ----------
     buildWash() {
-      const W = this.world.W, H = this.world.H;
+      const W = D.W, H = D.H;
       this.wash = document.createElement('canvas'); this.wash.width = W; this.wash.height = H;
       this.wctx = this.wash.getContext('2d');
       this.wimg = this.wctx.createImageData(W, H);
+      if (!this.world) return;
       for (let i = 0; i < W * H; i++) this.washPixel(i);
       this.wctx.putImageData(this.wimg, 0, 0);
     }
@@ -99,32 +103,43 @@
       const c = TERR[this.world.t[i]].wash, d = this.wimg.data, o = i * 4;
       if (c) { d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = Math.round(c[3] * 255); } else { d[o] = 239; d[o + 1] = 229; d[o + 2] = 207; d[o + 3] = 0; }
     }
-    // ---------- 全島圖：走過的地方才上色 ----------
+    // ---------- 全圖：走過的地方才上色 ----------
     buildMap() {
-      const W = this.world.W, H = this.world.H;
+      const W = D.W, H = D.H;
       this.mapc = document.createElement('canvas'); this.mapc.width = W; this.mapc.height = H;
       this.mapx = this.mapc.getContext('2d'); this.mimg = this.mapx.createImageData(W, H);
+      if (!this.world) return;
       for (let i = 0; i < W * H; i++) this.mapPixel(i);
       this.mapx.putImageData(this.mimg, 0, 0);
     }
     mapPixel(i) {
       const w = this.world, d = this.mimg.data, o = i * 4;
-      if (!w.explored[i]) {   // 沒走過：只看得出海岸的輪廓與那條溪（島上人人都知道），細節空白
+      if (!w.explored[i]) {   // 沒走過：只看得出水岸、溪、山與崖的輪廓（這一帶人人都知道），細節空白
         const k = w.t[i], n = (U.hash2(i, 3, 5) & 15) - 8, W = w.W;
         let c;
         if (k === K.DEEP) c = [204, 210, 198]; else if (k === K.SHALLOW) c = [192, 204, 194];
         else if (k === K.STREAM || k === K.SPRING) c = [168, 190, 188];
+        else if (k === K.MOUNTAIN) c = [216, 206, 186]; else if (k === K.CLIFF) c = [204, 190, 168];
         else { const sea = (j) => { const q = w.t[j]; return q === K.DEEP || q === K.SHALLOW; }; c = (sea(i - 1) || sea(i + 1) || sea(i - W) || sea(i + W)) ? [150, 138, 116] : [234, 224, 200]; }
         d[o] = c[0] + n * 0.4; d[o + 1] = c[1] + n * 0.4; d[o + 2] = c[2] + n * 0.3; d[o + 3] = 255; return;
       }
       const c = MAPC[TERR[w.t[i]].key] || [255, 0, 255]; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
     }
+    // 地圖有變（踩出小徑、走過新的地方）：只把改到的那一塊貼回去，八百見方整張貼太費
     refreshMap(all) {
-      const w = this.world;
+      const w = this.world; if (!w) return;
       if (all) { for (let i = 0; i < w.N; i++) { this.mapPixel(i); this.washPixel(i); } w.exploreDirty.length = 0; w.changed.length = 0; this.wctx.putImageData(this.wimg, 0, 0); this.mapx.putImageData(this.mimg, 0, 0); return; }
-      if (w.changed.length) { for (const i of w.changed) { this.washPixel(i); this.mapPixel(i); } w.changed.length = 0; this.wctx.putImageData(this.wimg, 0, 0); this.mapDirty = true; }
-      if (w.exploreDirty.length) { for (const i of w.exploreDirty) this.mapPixel(i); w.exploreDirty.length = 0; this.mapDirty = true; }
-      if (this.mapDirty) { this.mapx.putImageData(this.mimg, 0, 0); this.mapDirty = false; }
+      const box = (list) => { let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (const i of list) { const x = i % w.W, y = (i / w.W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; };
+      if (w.changed.length) {
+        for (const i of w.changed) { this.washPixel(i); this.mapPixel(i); }
+        const b = box(w.changed); w.changed.length = 0;
+        this.wctx.putImageData(this.wimg, 0, 0, b[0], b[1], b[2], b[3]); this.mapx.putImageData(this.mimg, 0, 0, b[0], b[1], b[2], b[3]);
+      }
+      if (w.exploreDirty.length) {
+        for (const i of w.exploreDirty) this.mapPixel(i);
+        const b = box(w.exploreDirty); w.exploreDirty.length = 0;
+        this.mapx.putImageData(this.mimg, 0, 0, b[0], b[1], b[2], b[3]);
+      }
     }
 
     draw(g, dt, now) {
@@ -433,17 +448,27 @@
       m.strokeStyle = '#f7efe0'; m.lineWidth = 1.5; m.stroke();
     }
 
-    // ---------- 全島圖 ----------
+    // ---------- 全圖：只框走過的那一塊（外加一圈），八百見方整張縮下來就看不清了 ----------
+    mapWindow(g) {
+      const w = this.world, W = w.W, H = w.H, b = w.exploredBox();
+      const pp = g.scene === 'out' ? { x: g.player.x, y: g.player.y } : w.bldgs[g.scene].front;
+      let x0 = Math.min(b.x0, pp.x) - 40, y0 = Math.min(b.y0, pp.y) - 40, x1 = Math.max(b.x1, pp.x) + 40, y1 = Math.max(b.y1, pp.y) + 40;
+      let span = Math.max(220, x1 - x0, y1 - y0);
+      span = Math.min(span, Math.max(W, H));
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      x0 = Math.round(U.clamp(cx - span / 2, 0, W - span)); y0 = Math.round(U.clamp(cy - span / 2, 0, H - span));
+      return { x0, y0, span };
+    }
     drawMap(cv, g) {
-      const W = this.world.W, H = this.world.H, dpr = this.dpr;
+      const dpr = this.dpr;
       const box = cv.parentElement.getBoundingClientRect();
       const S = Math.floor(Math.min(box.width, box.height));
       cv.style.width = S + 'px'; cv.style.height = S + 'px'; cv.width = S * dpr; cv.height = S * dpr;
       const m = cv.getContext('2d'); m.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const k = S / W;
+      const vw = this.mapWindow(g), k = S / vw.span, W = this.world.W;
       m.fillStyle = PAPER; m.fillRect(0, 0, S, S);
-      m.imageSmoothingEnabled = true; m.drawImage(this.mapc, 0, 0, W, H, 0, 0, S, S);
-      const world = this.world, P = (x, y) => [(x + 0.5) * k, (y + 0.5) * k];
+      m.imageSmoothingEnabled = true; m.drawImage(this.mapc, vw.x0, vw.y0, vw.span, vw.span, 0, 0, S, S);
+      const world = this.world, P = (x, y) => [(x - vw.x0 + 0.5) * k, (y - vw.y0 + 0.5) * k];
       m.textAlign = 'center'; m.textBaseline = 'middle';
       const text = (s, x, y, size, color) => { m.font = size + 'px ' + FONT; m.lineWidth = 3; m.strokeStyle = 'rgba(244,236,218,0.9)'; m.strokeText(s, x, y); m.fillStyle = color; m.fillText(s, x, y); };
       // 野外的地方：走過或聽說過的才寫名字
@@ -477,7 +502,7 @@
       m.fillStyle = 'rgba(246,238,220,0.9)'; m.beginPath(); m.arc(px, py, 11, 0, 7); m.fill();
       m.font = '18px ' + FONT; m.fillStyle = RED; m.fillText('人', px, py + 1);
       if (g.walkTarget && g.scene === 'out') { const [tx, ty] = P(g.walkTarget.x, g.walkTarget.y); m.strokeStyle = RED; m.lineWidth = 1.5; m.beginPath(); m.arc(tx, ty, 5, 0, 7); m.stroke(); }
-      return { k, S };
+      return { k, S, x0: vw.x0, y0: vw.y0 };
     }
     // 螢幕座標 → 格子
     screenToTile(sx, sy) {
