@@ -19,6 +19,9 @@ const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : un
 
 const browser = await chromium.launch(proxy ? { proxy } : {});
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+// 一般的測試把「試做：禁字令」的開關關掉；禁字令的測試用網址 ?edict=1 自己開
+const demoOff = () => { try { if (!/edict=/.test(location.search)) localStorage.setItem('xieyi.renjian.edictdemo', '0'); } catch (e) { /* 沒有就算了 */ } };
+await ctx.addInitScript(demoOff);
 const page = await ctx.newPage();
 const errors = [];
 const watch = (pg) => { pg.on('pageerror', (e) => errors.push('pageerror: ' + e.message)); pg.on('console', (m) => { const u = (m.location() && m.location().url) || ''; if (m.type() === 'error' && !/fonts\.g/.test(m.text() + u)) errors.push('console: ' + m.text() + ' ' + u); }); };
@@ -758,8 +761,119 @@ try {
   r = await page.evaluate(() => { const g = H.g, a = (g.newGame(), g.gen.seed), b = (g.newGame(), g.gen.seed); return { a, b }; });
   ok('沒指定種子時，每開一局都是新的種子', r.a !== r.b && r.a >= 100000 && r.b >= 100000, r);
 
+  // ---------- 22. 試做：禁「魚」字令 ----------
+  await page.goto(base + '?fresh=1&nobeasts=1&edict=1&seed=' + SEED); await ready(page); await page.evaluate(HELPERS);
+  r = await page.evaluate(() => {
+    const g = H.g, N = g.npcs, p = g.player, res = {};
+    res.sched = !!g.flags.edict && g.flags.edict.day === 1 && !g.flags.edict.posted && N.by.cha.active && !g.edictOn;
+    g.rand = () => 0.99;   // 先不讓人說溜嘴、不讓話傳出去
+    H.setTime(600); for (let m = 600; m < 662; m++) g.tickTime(1);
+    res.posted = g.edictOn && N.by.cha.here && g.journal.some((e) => /告示/.test(e.t));
+    g.openBoard(); res.notice = document.getElementById('p-title').textContent === '告示' && document.querySelectorAll('#p-body .qb').length >= 3 && g.flags.edict.read; g.closePanel();
+    p.inv['魚'] = 3; g.updateHud(true); res.bagQb = !!document.querySelector('#bag [data-item="魚"] .qb-bottom');
+    // 說話改口：阿禾想要的那樣，說出來是「尾」；寫出來的「今天想要」缺筆；交的時候兩種說法
+    g.rel.ahe.met = true; g.rel.ahe.needDay = 0; g.openTalk(N.by.ahe);
+    const says = [...document.querySelectorAll('#p-body .say')].map((e) => e.textContent).join('');
+    res.speech = says.indexOf('魚') < 0 && says.indexOf('尾') >= 0; res.metaQb = !!document.querySelector('#p-body .meta .qb');
+    res.choices = [...document.querySelectorAll('#p-btns .pbtn')].map((e) => e.textContent).filter((t) => /遞過去/.test(t)).length;
+    g.closePanel();
+    // 集上不收也不賣；貨郎私下收
+    H.setTime(720); g.openMarket(); res.market = document.getElementById('p-btns').textContent.indexOf('魚') < 0 && /帳簿上寫不得/.test(document.getElementById('p-body').textContent); g.closePanel();
+    const bt = [], st = {}; g.peddlerButtons(bt, st); const bm = bt.find((b) => /私下賣/.test(b.label)); const c0 = p.coins; if (bm) bm.act(); res.black = !!bm && p.coins === c0 + H.D.EDICT.blackPrice;
+    // 小舟：集上不收了，蹲在溪邊
+    H.setTime(760); res.zhou = N.by.zhou.block.talk === 'idle' && N.by.zhou.dest.spot === 'fishBank';
+    return res;
+  });
+  ok('禁字令：開局排上，官差十點上岸、十一點貼出告示', r.sched && r.posted, r);
+  ok('禁字令：榜上先看到告示，告示裡的「魚」缺筆', r.notice, r);
+  ok('禁字令：寫出來的缺筆（背包、「今天想要」），說出口的改成「尾」', r.bagQb && r.metaQb && r.speech, r);
+  ok('禁字令：交魚給阿禾時，可以說「尾」，也可以照舊說', r.choices === 2, r.choices);
+  ok('禁字令：集上不收也不賣，只能私下賣給貨郎', r.market && r.black, r);
+  ok('禁字令：小舟到了趕集的時候，蹲在溪邊發呆', r.zhou, r);
+  // 小舟說溜嘴 → 旁邊的桂婆聽見 → 在茶肆傳給阿禾 → 桂婆碰上官差說了 → 官差回船前帶走小舟；你在場沒報，也被罰
+  r = await page.evaluate(() => {
+    const g = H.g, N = g.npcs, p = g.player, res = {}, gui = N.by.gui, ahe = N.by.ahe, cha = N.by.cha, zhou = N.by.zhou;
+    const put = (v, x, y, inside) => { v.path = []; v.inside = inside || null; v.x = v.px = x; v.y = v.py = y; v.destKey = 'test'; };
+    put(cha, zhou.x + 30, zhou.y + 30);
+    H.tp(zhou.x + 1, zhou.y); put(gui, p.x + 2, p.y);
+    g.rand = () => 0;   // 這一段讓每件可能的事都發生
+    g.openTalk(zhou);
+    res.slip = !!document.querySelector('#p-body .slip') && /裝作沒聽見/.test(document.getElementById('p-btns').textContent);
+    const u = g.flags.rumors.find((x) => x.who === 'zhou');
+    res.heard = !!u && !!u.knows.player && !!u.knows.gui && !u.reported;
+    H.btn('記在心裡'); res.noted = !!u.noted; g.closePanel();
+    g.updateHud(true); res.tracker = /小舟說溜了嘴/.test(document.getElementById('tasks').textContent);
+    // 茶肆裡傳開
+    put(gui, 0, 0, 'tea'); put(ahe, 0, 0, 'tea');
+    g.edictTick(); res.spread = !!u.knows.ahe;
+    // 碰上官差
+    put(gui, 50, 50); put(ahe, 0, 0, 'ahe'); put(cha, 51, 50);
+    g.edictTick(); res.reported = u.reported && u.toldBy === 'gui';
+    const c0 = p.coins; g.min = 1049; g.tickTime(2);
+    res.detained = g.flags.detained.zhou === g.day + 2 && zhou.away && N.doing(zhou) === '被帶去縣裡問話';
+    res.fined = p.coins === c0 - Math.min(c0, 12) && g.flags.marked === 1;
+    g.updateHud(true); res.trackerAway = /小舟被帶去縣裡/.test(document.getElementById('tasks').textContent);
+    return res;
+  });
+  ok('禁字令：小舟說溜嘴，你可以裝作沒聽見、提醒他或記下來；旁邊的桂婆也聽見了', r.slip && r.heard && r.noted && r.tracker, r);
+  ok('禁字令：桂婆在茶肆把這件事傳給阿禾', r.spread, r);
+  ok('禁字令：桂婆碰上官差說了，官差回船前把小舟帶去縣裡兩天', r.reported && r.detained && r.trackerAway, r);
+  ok('禁字令：你在場卻沒報，被當成知情不報，罰錢記名', r.fined, r);
+  await page.waitForTimeout(300); await shot(page, '25-edict-tracker');
+  // 第三日官差再來：你照舊說了那個字 → 被說出去 → 再記名就押去縣裡；你也可以報官領賞
+  r = await page.evaluate(() => {
+    const g = H.g, N = g.npcs, p = g.player, res = {}, cha = N.by.cha, ahe = N.by.ahe, yun = N.by.yun;
+    const put = (v, x, y, inside) => { v.path = []; v.inside = inside || null; v.x = v.px = x; v.y = v.py = y; v.destKey = 'test'; };
+    g.day = 3; H.setTime(760); res.chaBack = cha.here; res.zhouBack = !N.by.zhou.away;
+    g.rand = () => 0.99;
+    p.inv['魚'] = 2; g.rel.ahe.needDay = 0; H.tp(ahe.x + 1, ahe.y); put(cha, ahe.x + 40, ahe.y);
+    g.openTalk(ahe); res.said = H.btn('照舊說');
+    const u = g.flags.rumors.find((x) => x.who === 'player');
+    res.hush = !!u && !!u.hush.ahe && !!u.knows.ahe;
+    g.closePanel();
+    // 雲客聽說了，碰上官差
+    u.knows.yun = 1; put(yun, 70, 70); put(cha, 71, 70); g.rand = () => 0; g.edictTick(); res.reported = u.reported && u.toldBy === 'yun';
+    // 報官領賞
+    g.rand = () => 0.99;
+    const v = g.newRumor('ahe'); g.openTalk(cha); const c0 = p.coins, f0 = g.rel.ahe.fam;
+    res.reportBtn = H.btn('報官：阿禾'); res.reward = p.coins === c0 + H.D.EDICT.reward && v.reported && v.toldBy === 'player' && g.rel.ahe.fam === Math.max(0, f0 - 3);
+    g.closePanel();
+    const day0 = g.day; g.min = 1049; g.tickTime(2);
+    res.jailed = g.day === day0 + 1 && g.scene === 'home' && g.flags.marked === 0 && g.journal.some((e) => /柴房/.test(e.t)) && g.flags.detained.ahe === day0 + 2;
+    return res;
+  });
+  ok('禁字令：第三日官差再來，小舟也從縣裡回來了', r.chaBack && r.zhouBack, r);
+  ok('禁字令：你照舊說了那個字，阿禾不會說出去，雲客碰上官差就說了', r.said && r.hush && r.reported, r);
+  ok('禁字令：跟官差報了阿禾，得賞錢，和阿禾生分了', r.reportBtn && r.reward, r);
+  ok('禁字令：記名第二次，押去縣裡關一夜，隔天早上在家醒來；阿禾也被帶走', r.jailed, r);
+  // 存檔讀檔都還在；暫停面板可以撤下
+  await page.evaluate(() => H.g.save());
+  await page.goto(base + '?autostart=1&nobeasts=1'); await ready(page); await page.evaluate(HELPERS);
+  r = await page.evaluate(() => {
+    const g = H.g, res = { on: g.edictOn, rumors: (g.flags.rumors || []).length, zhou: !!(g.flags.detained && g.flags.detained.zhou), cha: g.npcs.by.cha.active };
+    g.openPause(); res.off = H.btn('試做：撤下禁'); g.closePanel(); g.updateHud(true);
+    res.after = !g.edictOn && !document.querySelector('#bag .qb') && !g.npcs.by.cha.active;
+    g.openPause(); res.again = H.btn('試做：貼出禁'); res.sched = !!g.flags.edict && !g.flags.edict.posted; g.closePanel();
+    return res;
+  });
+  ok('禁字令：存檔讀檔後告示、傳言、被帶走的人都還在', r.on && r.rumors >= 3 && r.zhou && r.cha, r);
+  ok('禁字令：暫停面板可以撤下，也可以再排上', r.off && r.after && r.again && r.sched, r);
+  // 標題頁的開關
+  await page.goto(base + '?edict=0'); await page.waitForTimeout(400);
+  r = await page.evaluate(() => { const b = document.getElementById('b-edict'), a = b.getAttribute('aria-pressed'); b.click(); return { a, b: b.getAttribute('aria-pressed'), text: b.textContent, saved: localStorage.getItem('xieyi.renjian.edictdemo') }; });
+  ok('禁字令：標題頁有開關，按一下切換、記在瀏覽器', r.a === 'false' && r.b === 'true' && /官差/.test(r.text) && r.saved === '1', r);
+  await page.evaluate(() => localStorage.setItem('xieyi.renjian.edictdemo', '0'));
+  // 截圖：告示、說溜嘴
+  await page.goto(base + '?fresh=1&nobeasts=1&edict=1&seed=' + SEED); await ready(page); await page.evaluate(HELPERS);
+  await page.evaluate(() => { const g = H.g; H.setTime(600); for (let m = 600; m < 662; m++) g.tickTime(1); g.openBoard(); });
+  await page.waitForTimeout(400); await shot(page, '26-edict-notice');
+  await page.evaluate(() => { const g = H.g, z = g.npcs.by.zhou; g.closePanel(); g.rand = () => 0.99; H.setTime(760); H.tp(z.x + 1, z.y); g.openTalk(z); });
+  await page.waitForTimeout(500); await shot(page, '27-edict-slip');
+  await page.evaluate(() => H.g.closePanel());
+
   // ---------- 11. 手機 ----------
   const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await mob.addInitScript(demoOff);
   const mp = await mob.newPage(); watch(mp);
   await mp.goto(base + '?fresh=1&seed=' + SEED); await ready(mp); await mp.waitForTimeout(1000); await mp.evaluate(HELPERS);
   await shot(mp, '12-phone');

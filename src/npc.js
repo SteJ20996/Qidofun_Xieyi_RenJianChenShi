@@ -33,7 +33,10 @@
       this.stuck = 0;          // 找不到路、只好直接過去的次數（測試要是零）
       this.cornerCuts = 0;     // 斜穿牆角的次數（測試要是零）
       this.steps = 0; this.roadSteps = 0;   // 走了幾步、其中幾步在路上（看村民是不是走小徑）
-      this.visitDay = () => true;           // 過路的人哪幾天來（由 game 設定）
+      this.visitDay = () => true;           // 過路的人哪幾天來（由 game 設定，帶著是哪一位）
+      this.absent = null;                   // 某人這天不在（例如被官差帶走），由 game 設定
+      this.override = null;                 // 某人這段作息要改（例如禁字令後小舟不去集上），由 game 設定
+      this.awayText = null;                 // 不在的人在做什麼
     }
     // 某天的作息：每段開始時間各錯開 -10 到 +14 分鐘（固定，同一天同一人每次一樣）
     blocksFor(v, day) {
@@ -48,12 +51,13 @@
       if (v.arriveDay === day) return { start: 0, dest: 'arrive', act: '搬進南街的新屋', talk: 'home', j: -1 };
       // 魯生：新屋蓋好後就不必再去量地
       if (v.id === 'lu' && cur.dest === 'plotSide' && this.world.novaBuilt) return Object.assign({}, cur, { dest: 'woodYard', act: '在木坊前修木器', talk: 'work' });
+      if (this.override) { const o = this.override(v, cur, day, min); if (o) return o; }
       return cur;
     }
     // 把去處解成：{inside: 屋} 或 {x, y}
     resolve(v, b, day, min) {
       const S = this.world.spots, d = b.dest;
-      if (d === 'away' || (v.def.visitor && !this.visitDay(day))) return { away: true, key: 'away' };
+      if (d === 'away' || (v.def.visitor && !this.visitDay(day, v)) || (this.absent && this.absent(v, day))) return { away: true, key: 'away' };
       if (d === 'arrive') return { inside: 'nova', key: 'in:nova' };
       if (d === 'in') return { inside: v.home, key: 'in:' + v.home };
       if (typeof d === 'string' && d.indexOf('in:') === 0) { const id = d.slice(3); return this.world.isOpen(id) ? { inside: id, key: d } : { inside: v.home, key: 'in:' + v.home }; }
@@ -138,7 +142,7 @@
     // 此刻在做什麼（給對話框與頭上的小字）
     doing(v) {
       if (!v.active) return '';
-      if (v.away) return '不在這一帶';
+      if (v.away) return this.awayText ? this.awayText(v) : '不在這一帶';
       if (v.inside) return v.block ? v.block.act : '在屋裡';
       if (v.path.length && v.dest) {
         if (v.dest.inside) return v.dest.inside === v.home ? '正往家裡走' : '正往' + D.BLDGS[v.dest.inside].name + '去';

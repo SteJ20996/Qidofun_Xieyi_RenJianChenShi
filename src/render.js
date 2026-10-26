@@ -21,6 +21,7 @@
       this.mini = mini; this.mctx = mini.getContext('2d');
       this.world = world || null;   // 還沒開局時沒有世界；開局、讀檔時用 setWorld 換上
       this.atlas = new Map();
+      this.qb = false; this.cutCache = new Map();   // 試做：禁字令貼出來以後，被禁的字寫出來要缺筆
       this.paper = this.makePaper(); this.pattern = null;
       this.night = document.createElement('canvas');
       this.camX = 0; this.camY = 0; this.camInit = false; this.shift = 0; this.shiftX = 0;
@@ -29,8 +30,8 @@
       this.resize();
       window.addEventListener('resize', () => this.resize());
       if (document.fonts) {
-        document.fonts.load('32px "LXGW WenKai TC"', '人間').then(() => this.atlas.clear()).catch(() => {});
-        document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => this.atlas.clear());
+        document.fonts.load('32px "LXGW WenKai TC"', '人間').then(() => { this.atlas.clear(); this.cutCache.clear(); }).catch(() => {});
+        document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => { this.atlas.clear(); this.cutCache.clear(); });
       }
     }
     resize() {
@@ -54,8 +55,8 @@
       return c;
     }
     // 字形快取：每個字、每種顏色畫一次（帶一層淡淡的滲墨），之後只貼圖
-    glyph(ch, color) {
-      const key = ch + '|' + color;
+    glyph(ch, color, cut) {
+      const key = ch + '|' + color + (cut ? '|' + cut : '');
       let c = this.atlas.get(key);
       if (c) return c;
       const S = 112; c = document.createElement('canvas'); c.width = c.height = S;
@@ -63,6 +64,7 @@
       x.font = Math.round(S * 0.72) + 'px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = color;
       if ('filter' in x) { x.filter = 'blur(2.5px)'; x.globalAlpha = 0.3; x.fillText(ch, S / 2, S / 2 + 4); x.filter = 'none'; }
       x.globalAlpha = 1; x.fillText(ch, S / 2, S / 2 + 4);
+      if (cut) this.cutGlyph(x, S / 2, S / 2 + 4, S * 0.72, cut);
       this.atlas.set(key, c);
       return c;
     }
@@ -71,7 +73,7 @@
       if (rot) { const c = Math.cos(rot), sn = Math.sin(rot); ctx.setTransform(s * c, s * sn, -s * sn, s * c, px * s, py * s); }
       else ctx.setTransform(s, 0, 0, s, px * s, py * s);
       if (alpha !== undefined && alpha < 1) ctx.globalAlpha = alpha;
-      ctx.drawImage(this.glyph(ch, color), -size * 0.65, -size * 0.65, size * 1.3, size * 1.3);
+      ctx.drawImage(this.glyph(ch, color, this.qb && D.EDICT.quebi[ch]), -size * 0.65, -size * 0.65, size * 1.3, size * 1.3);
       ctx.globalAlpha = 1;
       ctx.setTransform(s, 0, 0, s, 0, 0);
     }
@@ -80,8 +82,33 @@
       g.addColorStop(0, 'rgba(246,238,220,' + a + ')'); g.addColorStop(0.65, 'rgba(246,238,220,' + a * 0.7 + ')'); g.addColorStop(1, 'rgba(246,238,220,0)');
       ctx.fillStyle = g; ctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
+    // 缺筆：把字的某一塊擦掉（魚擦底下四點，漁只擦右下）。cx、cy 是字的中心，fs 是字的大小
+    cutGlyph(x, cx, cy, fs, kind) {
+      x.save(); x.globalCompositeOperation = 'destination-out';
+      const y0 = cy + fs * 0.27, x0 = kind === 'right' ? cx - fs * 0.05 : cx - fs * 0.6;
+      x.fillRect(x0, y0, cx + fs * 0.6 - x0, fs * 0.32);
+      x.restore();
+    }
+    // 一行字裡有被禁的字：先寫在小畫布上，把那幾個字擦掉一筆，再貼上來
+    cutText(ctx, text, px, py, size, font, fill, stroke, lw) {
+      const key = text + '|' + font + '|' + fill + '|' + stroke + '|' + lw;
+      let c = this.cutCache.get(key);
+      if (!c) {
+        const r = this.dpr || 1, cv = document.createElement('canvas'), x = cv.getContext('2d');
+        x.font = font; const w = Math.ceil(x.measureText(text).width) + 10, h = Math.ceil(size * 1.7);
+        cv.width = Math.ceil(w * r); cv.height = Math.ceil(h * r); x.scale(r, r);
+        x.font = font; x.textAlign = 'left'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+        if (stroke) { x.lineWidth = lw; x.strokeStyle = stroke; x.strokeText(text, 5, h / 2); }
+        x.fillStyle = fill; x.fillText(text, 5, h / 2);
+        for (let k = 0; k < text.length; k++) { const kind = D.EDICT.quebi[text[k]]; if (!kind) continue; const a = x.measureText(text.slice(0, k)).width, cw = x.measureText(text[k]).width; this.cutGlyph(x, 5 + a + cw / 2, h / 2, size, kind); }
+        c = { cv, w, h }; this.cutCache.set(key, c);
+      }
+      ctx.drawImage(c.cv, px - c.w / 2, py - c.h / 2, c.w, c.h);
+    }
+    hasBanned(text) { return this.qb && /[魚漁]/.test(text); }
     label(text, px, py, size, color, weight) {
       const ctx = this.ctx;
+      if (this.hasBanned(text)) return this.cutText(ctx, text, px, py, size, (weight || '') + ' ' + size + 'px ' + FONT, color || INK2, 'rgba(244,236,218,0.92)', 3.5);
       ctx.font = (weight || '') + ' ' + size + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(244,236,218,0.92)'; ctx.lineJoin = 'round'; ctx.strokeText(text, px, py);
       ctx.fillStyle = color || INK2; ctx.fillText(text, px, py);
@@ -143,6 +170,7 @@
     }
 
     draw(g, dt, now) {
+      this.qb = !!g.edictOn;
       this.refreshMap(false);
       const ctx = this.ctx;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -204,6 +232,8 @@
         this.drawGlyph(ch, color, ox + x * T + T / 2 + dx, oy + y * T + T / 2 + dy, T * scale, rot, alpha);
       }
       this.drawBuildings(g, ox, oy, T, now, x0, x1, y0, y1);
+      // 試做：榜上貼了告示，角上一個朱紅的「諭」
+      if (g.edictOn && world.board) { const bx = world.board.x, by = world.board.y; if (bx >= x0 - 1 && bx <= x1 + 1 && by >= y0 - 1 && by <= y1 + 1) this.drawGlyph('諭', RED, ox + bx * T + T * 0.95, oy + by * T + T * 0.05, T * 0.46, 0.08, 0.95); }
       this.drawPips(g, ox, oy, T, x0, x1, y0, y1);
       // 點地圖要去的地方
       if (g.walkTarget) { const a = g.walkTarget; ctx.save(); ctx.strokeStyle = 'rgba(180,57,42,0.6)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(ox + a.x * T + T / 2, oy + a.y * T + T / 2, T * 0.42, 0, 7); ctx.stroke(); ctx.restore(); }
@@ -470,7 +500,11 @@
       m.imageSmoothingEnabled = true; m.drawImage(this.mapc, vw.x0, vw.y0, vw.span, vw.span, 0, 0, S, S);
       const world = this.world, P = (x, y) => [(x - vw.x0 + 0.5) * k, (y - vw.y0 + 0.5) * k];
       m.textAlign = 'center'; m.textBaseline = 'middle';
-      const text = (s, x, y, size, color) => { m.font = size + 'px ' + FONT; m.lineWidth = 3; m.strokeStyle = 'rgba(244,236,218,0.9)'; m.strokeText(s, x, y); m.fillStyle = color; m.fillText(s, x, y); };
+      this.qb = !!g.edictOn;
+      const text = (s, x, y, size, color) => {
+        if (this.hasBanned(s)) return this.cutText(m, s, x, y, size, size + 'px ' + FONT, color, 'rgba(244,236,218,0.9)', 3);
+        m.font = size + 'px ' + FONT; m.lineWidth = 3; m.strokeStyle = 'rgba(244,236,218,0.9)'; m.strokeText(s, x, y); m.fillStyle = color; m.fillText(s, x, y);
+      };
       // 野外的地方：走過或聽說過的才寫名字
       for (const id in world.areas) {
         const a = world.areas[id], seen = world.explored[a.y * W + a.x], told = g.flags.tips && g.flags.tips[id];

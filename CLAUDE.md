@@ -35,6 +35,12 @@
 - 舊存檔沒有種子：用 1016（大江兩岸）鋪新地圖，人回家門口，其他照舊。
 - 大江的對岸、湖裡與海外的小島目前走不到，留給之後「坐船」。
 
+## 擁有者的方向討論與試做（2026-10-26 第五輪）
+
+- 擁有者在想：村落發展可能併進《山海有形》，《人間塵世》要和它、和市面上的遊戲有區別。討論過「玩家是平起平坐的鄰居、村子會記得、字成了人情」，擁有者接著提「文字版反烏托邦世界」。
+- 決定先做 **禁「魚」字令** 的試做（還不是定案方向）：新任縣尊姓余，「魚」與尊諱同音；說話改稱「尾」，書寫缺筆，集上不收不賣；說溜嘴會在村民間傳開，傳到官差耳裡就罰（帶去縣裡、罰錢記名、知情不報同罪）；你可以裝作沒聽見、提醒、記下來報官、自己照舊說。標題頁開關（預設開）、暫停面板可撤下或再排上，網址 `?edict=`。
+- 仍待擁有者決定：甲（《人間塵世》整部轉成文字的反烏托邦村落）、乙（另開「寫意」第三部）、丙（當成後期官府管到村子時的一層）；要不要承擔政治解讀與中國大陸市場的取捨（只談了市場風險，沒有做法律審查）；打獵、800 × 800 大地圖、魄力通到國君這些要不要留。
+
 ## 已被否定的方向（不要做回去）
 
 棋盤／回合戰棋／關卡解謎棋；只在俯瞰圖上擺建築等結算；「每天只能做一項公共安排」；橫平豎直的街區；用卡片清單或管理表格取代走動與生活。
@@ -60,6 +66,7 @@
 - 野獸 `src/beasts.js`：`VILLAGE_R`=34 不進村、`LEASH`、`populate`（先收回離人 `FAR_DROP`=150 以外的，再從人附近 `NEAR_SPAWN`=95 內的棲地補；天亮、入夜、平常每 25 秒一次）、`dawn`、`update(dt, g)`（真實秒數）、`raid`（拱田的野豬，事先找好路 `b.route`）。
 - 村民 `src/npc.js`：`blocksFor`（每天錯開 −10 到 +14 分鐘）、`resolve`、`tick`、`placeAll`、`arrive`（陶娘從渡口上岸）、`visitDay`（過路貨郎哪天來，由 game 給；`v.away`／`v.here`）、計數器 `stuck`／`cornerCuts`／`steps`／`roadSteps`（測試看這些）。
 - 畫面 `src/render.js`：`setWorld`（開局、讀檔換世界）；`refreshMap` 只貼改到的那一塊；全圖 `mapWindow` 只框走過的地方（`world.exploredBox()`），`drawMap` 回傳 `{k, S, x0, y0}` 給點擊換算；地形代號用 `K`（`T` 是格子大小，別再混用）；`shift`（窄螢幕面板開著時往上讓）與 `shiftX`（窄螢幕「近日要事」展開時往右讓，依 `game.tasksR`）；淡彩是一格一像素放大平滑；小徑是筆觸不是淡彩；山區兩格寫一個大「山」。
+- 試做的禁字令：`src/data.js` 的 `D.EDICT`（`quebi` 缺筆的字、`speech` 改口對照、`slip`／`spread`／`tell` 機率、`fine`／`reward`／`detainDays`、`notice` 告示）、`D.DEMO_KEY`、官差 `cha`；`src/game.js` 的 `censor(html, on)`（寫出來的缺筆、「」裡的改口、`\uE000` 標紅的說溜嘴；面板、背包、提示、近日要事、浮出的訊息都經過它）、`edictOn`／`edictVisit`／`startEdict`／`stopEdict`／`postEdict`、`edictTalk`（反應、說溜嘴、聽來的事）、`sayBanned`、`newRumor`／`overhear`／`edictTick`（每半個時辰傳話、碰上官差）／`edictReckon`（回船前算帳，先帶走村民再罰你）、`detain`／`finePlayer`／`detainPlayer`、`openOfficial`／`inform`、`openNotice`；`src/npc.js` 的 `absent`／`override`／`awayText` 掛勾；`src/render.js` 的 `cutGlyph`／`cutText`（畫布上的字缺筆）與榜角的「諭」。狀態都在 `flags`（`edict`、`rumors`、`detained`、`marked`、`slipDay`），跟著存檔走。測試把 `game.rand` 換成固定值。
 - 主程式 `src/game.js`：`useSeed(seed)`（同一個種子不重生成；換地勢用語與地圖名字）、`freshWorld`、`newGame(seed)`（沒給就 `WorldGen.randomSeed()`；網址 `?seed=`）、`load`（照存檔的 `seed`，沒有就 1016）、標題頁 `withLoading`（生成時蓋「落筆中」）；`candidates()`（身邊能做的事，好幾樣就跳選單；野獸在身邊時 E 直接打）、`attack`／`kill`／`hurt`／`faint`、`maybeRaid`／`driveRaider`／`raidTimeout`、`visitDay`／`peddlerButtons`、`openBoard`／`openProject(pid)`／`contribute(m, pid)`／`checkDone(pid)`、`gainMP`／`checkElection`／`openElection`、`discoverLuwan`、`openRuinFurn`、`tapTile()`、`openTalk`／`chat`／`deliver`（一天一次的獎勵）、`openProject`／`contribute`／`checkProject`、`openFurn`、`sleep`、`collapse`（凌晨一點半還沒睡）、`serialize`／`load`（地圖版本遷移）、`gatherTarget`／`pressGather`（空白鍵採集，按住連採）、`taskSections`／`renderTasks`／`toggleFold`（左邊「近日要事」）、存檔格 `Game.slotKey`／`lastSlot`／`readSave(n)`／`clearSave(n)` 與標題頁 `renderStart`／`startKey`。測試掛勾：`window.RJ = { game, D, U, Game, WorldGen }`；煙霧測試主要用種子 1016（`SMOKE_SEED` 可換），第 20 段四種地勢各開一張；測試裡 `game.beastsOn=false` 先收起野獸，野獸的測試自己放。
 
 ## 仍待擁有者決定

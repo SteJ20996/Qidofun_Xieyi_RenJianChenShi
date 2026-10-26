@@ -18,6 +18,38 @@
   const wRank = (w) => D.WEAPON_ORDER.indexOf(w);
   const matText = (need) => Object.entries(need).map(([k, n]) => k + n).join('、');
 
+  // ---------- 試做：禁字令底下的「寫」與「說」 ----------
+  // 寫出來的（面板、背包、提示、告示、見聞錄）：被禁的字缺筆；說出口的（「」裡的話）：改口。
+  // 字串裡 \uE000 後面那個字是說溜了嘴：照原字寫出來、標紅。禁令沒貼出來時，把這個記號拿掉就好。
+  const SLIP = '\uE000', QB_RE = new RegExp('[' + Object.keys(D.EDICT.quebi).join('') + ']', 'g');
+  function censor(html, on) {
+    if (html === undefined || html === null) return '';
+    html = String(html);
+    if (!on) return html.indexOf(SLIP) >= 0 ? html.split(SLIP).join('') : html;
+    const E = D.EDICT;
+    let depth = 0;
+    return html.split(/(<[^>]*>)/).map((seg) => {
+      if (seg[0] === '<') { if (/^<\/?(p|li|h3|div)\b/i.test(seg)) depth = 0; return seg; }   // 段落換了，引號一定合上了
+      let out = '', run = '';
+      const flush = () => {
+        if (!run) return;
+        if (depth > 0) {
+          let r = run.split(SLIP + E.ch).join('\uE001');
+          for (const [a, b] of E.speech) r = r.split(a).join(b);
+          out += r.split('\uE001').join('<b class="slip">' + E.ch + '</b>').split(SLIP).join('');
+        } else out += run.split(SLIP).join('').replace(QB_RE, (c) => '<span class="qb qb-' + E.quebi[c] + '">' + c + '</span>');
+        run = '';
+      };
+      for (const c of seg) {
+        if (c === '「') { flush(); depth++; out += c; }
+        else if (c === '」') { flush(); depth = Math.max(0, depth - 1); out += c; }
+        else run += c;
+      }
+      flush();
+      return out;
+    }).join('');
+  }
+
   // 別人家裡的家具：看一眼的說明
   const FURN_TEXT = {
     home: { C: '櫃子裡收著幾件舊衣裳，和一本記帳的小冊子。', T: '桌上一盞油燈、一隻粗瓷碗。' },
@@ -45,7 +77,13 @@
       this.gen = null; this.world = null;
       this.npcs = new root.Villagers(null);
       this.npcs.onSettled = (v) => this.onTaoSettled(v);
-      this.npcs.visitDay = (d) => this.visitDay(d);
+      this.npcs.visitDay = (d, v) => this.visitDay(d, v);
+      // 試做：禁字令（被官差帶走的人不在、小舟不去集上、不在的人在做什麼）
+      this.npcs.absent = (v, day) => { const d = this.flags && this.flags.detained; return !!(d && d[v.id] && day < d[v.id]); };
+      this.npcs.override = (v, b) => (v.id === 'zhou' && this.edictOn && b.talk === 'market' ? Object.assign({}, b, { dest: 'fishBank', act: '集上不收了，蹲在溪邊發呆', talk: 'idle' }) : null);
+      this.npcs.awayText = (v) => { const d = this.flags && this.flags.detained; return d && d[v.id] > this.day ? '被帶去縣裡問話' : v.id === 'cha' ? '在縣裡' : '不在這一帶'; };
+      this.rand = Math.random;   // 測試可以換成固定的
+      this.edictDemo = false;    // 開新的一天時要不要排上禁字令（標題頁切換）
       this.beasts = new root.Beasts(null);
       this.beastsOn = true; this.beastT = 0;
       this.r = new root.Renderer($('world'), $('minimap'), null);
@@ -124,6 +162,7 @@
       this.world.explore(this.player.x, this.player.y, D.EXPLORE_R);
       this.npcs.list.forEach((v) => { v.active = !v.def.late; v.arriveDay = -1; v.away = false; });
       this.npcs.placeAll(this.day, this.min);
+      if (this.edictDemo) this.startEdict(1);   // 試做：開局這天十一點，官差來貼禁『魚』字令
       if (this.beastsOn) this.beasts.populate(this.player, this.isNight());
       this.applyBonus();
       this.r.refreshMap(true); this.r.camInit = false;
@@ -257,6 +296,14 @@
       if (this.min >= 600 && before < 600) this.raidTimeout();
       if (this.min >= 1140 && before < 1140 && this.beastsOn) this.beasts.populate(this.player, true);   // 入夜：狼多了
       if (this.min >= 90 && this.min < 300 && !this.sleeping) this.collapse();
+      const e = this.flags.edict;
+      if (e) {
+        if (!e.posted && (this.day > e.day || (this.day === e.day && this.min >= D.EDICT.postAt))) this.postEdict();
+        if (e.posted) {
+          if (Math.floor(this.min / 30) !== Math.floor(before / 30)) this.edictTick();
+          if (this.edictVisit(this.day) && this.min >= D.EDICT.reckonAt && e.reckoned !== this.day) this.edictReckon();
+        }
+      }
     }
     passTime(minutes) {   // 歇息、喝茶、煮飯：一分鐘一分鐘快轉
       for (let k = 0; k < minutes; k++) this.tickTime(1);
@@ -277,7 +324,9 @@
     }
     onNewDay() {
       const rain = this.raining(true);
-      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。') + (this.visitDay(this.day) ? '今天貨郎老范的船會來。' : ''));
+      this.log('第' + zh(this.day) + '日' + (rain ? '，下雨。' : '，天晴。') + (this.visitDay(this.day) ? '今天貨郎老范的船會來。' : '') + (this.edictOn && this.edictVisit(this.day) ? '今天官差會來巡。' : ''));
+      const dt = this.flags.detained || {};
+      for (const id in dt) if (dt[id] === this.day) this.log(this.npcs.by[id].name + '從縣裡回來了，話更少了。');
       if (this.beastsOn) { this.beasts.dawn(this.player); this.beasts.populate(this.player, false); }
     }
     // 熬過半夜：迷迷糊糊走回家睡到早上
@@ -302,7 +351,8 @@
       return forLog ? true : this.min >= from && this.min < from + len;
     }
     // 過路貨郎哪幾天來：商路開之前每五天一回（第二天起），開了之後每三天
-    visitDay(day) {
+    visitDay(day, v) {
+      if (v && v.id === 'cha') return this.edictVisit(day);
       if (this.flags.route) return day > this.flags.routeDay && (day - this.flags.routeDay) % 3 === 0;
       return day >= 2 && (day - 2) % 5 === 0;
     }
@@ -689,6 +739,127 @@
       if (this.scene === 'out' && Math.hypot(this.player.x - b.x, this.player.y - b.y) < 30) this.toast('阿禾把野豬趕走了，田被拱壞了一角。', 3500);
     }
 
+    // ---------- 試做：禁「魚」字令 ----------
+    get edictOn() { const e = this.flags && this.flags.edict; return !!(e && e.posted); }
+    edictVisit(day) { const e = this.flags.edict; return !!e && day >= e.day && (day - e.day) % D.EDICT.every === 0; }
+    // 排上禁字令：沒說哪天，就看現在幾點（官差十點下船，十一點貼告示）
+    startEdict(day) {
+      if (day === undefined) day = this.min < D.EDICT.postAt - 60 ? this.day : this.day + 1;
+      this.flags.edict = { day, posted: false, read: false, reckoned: 0 };
+      this.flags.rumors = this.flags.rumors || []; this.flags.detained = this.flags.detained || {}; this.flags.slipDay = this.flags.slipDay || {};
+      const cha = this.npcs.by.cha; cha.active = true; this.npcs.place(cha, this.day, this.min);
+    }
+    stopEdict() {
+      this.flags.edict = null; this.flags.detained = {}; this.flags.rumors = [];
+      this.npcs.by.cha.active = false; this.npcs.placeAll(this.day, this.min);
+      this.log('（試做）禁『魚』字令撤下了。');
+    }
+    postEdict() {
+      const e = this.flags.edict; e.posted = true; e.postedDay = this.day;
+      this.npcs.placeAll(this.day, this.min);
+      this.log('官差在井邊的榜上貼了一張告示：新任縣尊姓余，『魚』字從此不能說、不能寫。');
+      this.toast('官差在井邊的榜上貼了一張告示。去看看寫了什麼。', 5200);
+      this.save();
+    }
+    // 兩個人是不是待在一塊（同一間屋裡，或在外頭相隔四格內）
+    together(a, b) { return (a.inside || b.inside) ? a.inside === b.inside : U.cheb(a.x, a.y, b.x, b.y) <= 4; }
+    awake(v) { return v.here && !v.def.region && !(v.block && v.block.talk === 'sleep'); }
+    newRumor(who) {
+      const u = { id: 'r' + (this.flags.rumorSeq = (this.flags.rumorSeq | 0) + 1), who, day: this.day, knows: { player: 1 }, hush: {}, reported: false, punished: 0 };
+      this.flags.rumors.push(u);
+      return u;
+    }
+    // 你身邊的人可能也聽見了；官差就在旁邊的話，當場就記下了
+    overhear(u, except) {
+      for (const v of this.npcs.list) {
+        if (!this.awake(v) || v.id === except || v.id === u.who) continue;
+        const near = this.scene === 'out' ? !v.inside && U.cheb(v.x, v.y, this.player.x, this.player.y) <= 6 : v.inside === this.scene;
+        if (!near || this.rand() >= D.EDICT.hear) continue;
+        if (v.id === 'cha') { u.reported = true; u.toldBy = 'cha'; } else u.knows[v.id] = 1;
+      }
+    }
+    // 每半個時辰：待在一塊的人把聽來的事說出去；碰上官差的，可能就說給官差聽
+    edictTick() {
+      const E = D.EDICT, R = this.flags.rumors || [], N = this.npcs, cha = N.by.cha;
+      const here = N.list.filter((v) => this.awake(v));
+      for (const u of R) {
+        if (u.punished) continue;
+        for (const a of here) {
+          if (!u.knows[a.id] || a.id === 'cha' || a.id === u.who || u.hush[a.id]) continue;
+          if (!u.reported && this.awake(cha) && this.together(a, cha) && this.rand() < (E.tell[a.id] || 0)) { u.reported = true; u.toldBy = a.id; }
+          for (const b of here) if (b !== a && b.id !== 'cha' && !u.knows[b.id] && this.together(a, b) && this.rand() < (E.spread[a.id] || 0)) u.knows[b.id] = 1;
+        }
+      }
+    }
+    // 官差回船前：知道的事一件一件算
+    edictReckon() {
+      const R = this.flags.rumors || [];
+      this.flags.edict.reckoned = this.day;
+      const fines = [];   // 先把村裡的人帶走，再算你的（你被押走的話，日子會往後跳）
+      for (const u of R) {
+        if (!u.reported || u.punished) continue;
+        u.punished = this.day;
+        if (u.who === 'player') fines.push('有人跟官差說，你說了那個字。');
+        else this.detain(u.who, u.toldBy);
+        if (u.who !== 'player' && u.knows.player && u.toldBy !== 'player' && (u.denied || this.rand() < 0.5)) fines.push('官差說你明明在場，卻沒有報。知情不報，同罪。');
+      }
+      for (const why of fines) { const day = this.day; this.finePlayer(why); if (this.day !== day) break; }
+    }
+    detain(id, by) {
+      const v = this.npcs.by[id], E = D.EDICT;
+      this.flags.detained[id] = this.day + E.detainDays;
+      this.npcs.place(v, this.day, this.min);
+      this.log('官差把' + v.name + '帶走了，說是去縣裡問話，第' + zh(this.day + E.detainDays) + '日才放回來。' + (by && by !== 'cha' && by !== 'player' ? '（後來才知道，是' + this.npcs.by[by].name + '說出去的。）' : ''));
+      this.toast('官差回船前，把' + v.name + '帶走了。', 5200);
+    }
+    finePlayer(why) {
+      const p = this.player, fine = Math.min(p.coins, D.EDICT.fine);
+      p.coins -= fine; p.renown = Math.max(0, p.renown - 1); this.flags.marked = (this.flags.marked | 0) + 1;
+      this.log(why + '罰了 ' + fine + ' 文，記名一次。');
+      if (this.flags.marked >= 2) return this.detainPlayer();
+      this.toast(why + '罰 ' + fine + ' 文，記名一次。再犯就押去縣裡。', 6500);
+    }
+    detainPlayer() {
+      const p = this.player;
+      this.cancelMove(); this.action = null; this.closePanel(); this.closeMap();
+      this.flags.marked = 0;
+      if (this.min >= 300) { this.min = 1440; this.day++; this.onNewDay(); }
+      this.min = 420; this.enterScene('home', true);
+      p.joy = Math.max(0, p.joy - 20); p.full = Math.max(0, p.full - 20); p.sta = 60;
+      this.npcs.placeAll(this.day, this.min);
+      this.log('你被押去縣裡，在衙門的柴房關了一夜，第二天早上才放回來。');
+      this.toast('你被押去縣裡，在柴房關了一夜。第' + zh(this.day) + '日早上才放回來。', 6500);
+      this.save();
+    }
+    // 你知道的事（說溜嘴的、被傳出去的）
+    knownRumors() { return (this.flags.rumors || []).filter((u) => u.knows.player && !u.punished); }
+    // 和官差說話：他會問你聽見了什麼
+    openOfficial(v) {
+      const r = this.rel[v.id], E = D.EDICT, t = D.TALK.cha;
+      if (!r.met) { r.met = true; this.log('見到了官差：' + v.def.about); }
+      const st = { line: this.edictOn ? t.ask : t.hello[0] };
+      this.openPanel(() => {
+        const btns = [], others = this.knownRumors().filter((u) => u.who !== 'player' && !u.reported);
+        if (this.edictOn) {
+          for (const u of others) btns.push({ label: '報官：' + this.npcs.by[u.who].name + '說了那個字（賞 ' + E.reward + ' 文）', act: () => this.inform(u, st) });
+          btns.push({ label: '說沒聽見誰說', act: () => { for (const u of others) u.denied = true; st.line = others.length ? t.deny : t.none; } });
+        }
+        btns.push({ label: '告辭', act: () => this.closePanel() });
+        const marked = this.flags.marked | 0;
+        return { title: v.name, glyph: v.ch, glyphInk: v.def.ink, sub: this.npcs.doing(v) || '',
+          body: '<p class="say">「' + esc(st.line) + '」</p>' + (this.edictOn ? '<p class="meta">' + (others.length ? '你知道的：' + others.map((u) => this.npcs.by[u.who].name + '說溜了嘴').join('、') + '。報了有賞；不報，要是別人說出去了，你也可能被當成知情不報。' : '你沒聽見誰說那個字。') + (marked ? '<br>你已經被記名 ' + marked + ' 次。' : '') + '</p>' : ''),
+          buttons: btns };
+      });
+    }
+    inform(u, st) {
+      const v = this.npcs.by[u.who], E = D.EDICT;
+      u.reported = true; u.toldBy = 'player';
+      this.player.coins += E.reward; this.player.renown = Math.max(0, this.player.renown - 2); this.rel[u.who].fam = Math.max(0, this.rel[u.who].fam - 3);
+      st.line = D.TALK.cha.thanks;
+      this.log('你跟官差說了：' + v.name + '說了那個字。得了 ' + E.reward + ' 文。');
+      this.toast('得 ' + E.reward + ' 文。人望 −2，和' + v.name + '生分了。', 4200);
+    }
+
     // ---------- 魄力與村長 ----------
     gainMP(n, why) {
       this.player.mp += n;
@@ -733,7 +904,7 @@
 
     // ---------- 說話、幫忙 ----------
     askOf(v) {
-      if (!v.here || (v.block && v.block.talk === 'sleep')) return null;
+      if (!v.here || !v.def.need || (v.block && v.block.talk === 'sleep')) return null;
       const r = this.rel[v.id];
       if (r.needDay === this.day) return null;
       return r.met ? v.def.need.item : '？';
@@ -746,11 +917,13 @@
       return head(v.moving ? t.hello[1 + (this.day + v.k) % 2] : (t[key] || t.hello[1 + (this.day + v.k) % 2]));
     }
     openTalk(v) {
+      if (v.def.official) return this.openOfficial(v);
       if (this.electionPending() && ['lu', 'gui', 'ahe'].indexOf(v.id) >= 0) return this.openElection(() => this.openTalk(v));
       const r = this.rel[v.id], first = !r.met;
       const asleep = v.block && v.block.talk === 'sleep';
       const st = { line: asleep ? '（' + v.name + '睡熟了，呼吸輕輕的。別吵醒他吧。）' : this.talkLine(v), extra: '' };
       if (!asleep && first) { r.met = true; this.log('認識了' + v.name + '：' + v.def.about); }
+      if (this.edictOn && !asleep && !v.def.region) this.edictTalk(v, st);
       this.openPanel(() => {
         const t = D.TALK[v.id], need = v.def.need, have = this.inv(need.item), doneToday = r.needDay === this.day, p = this.player;
         let needText = '';
@@ -763,8 +936,18 @@
           (!asleep && !doneToday ? '<p class="meta">今天想要：<b>' + need.item + ' ×' + need.n + '</b>（你有 ' + have + '）</p>' : '') +
           (r.helped ? '<p class="meta">幫過之後：' + esc(v.def.helped) + '</p>' : '');
         const btns = [];
+        if (st.slip && !st.slipDone) {   // 試做：他剛說溜了嘴，你怎麼辦
+          const u = st.slip, done = (line) => { st.slipDone = true; st.line = line; };
+          btns.push({ label: '裝作沒聽見', act: () => done('……') });
+          btns.push({ label: '小聲提醒' + v.name, act: () => { r.fam++; done(D.TALK[v.id].remind); } });
+          btns.push({ label: '記在心裡，等官差來時報上去', act: () => { u.noted = true; done('……'); this.toast('你把這件事記在心裡。官差來的時候，可以跟他說。', 3600); } });
+        }
         if (!asleep) {
           btns.push({ label: r.chatDay === this.day ? '再聊幾句' : '閒聊', act: () => { st.line = this.chat(v); st.extra = ''; } });
+          if (this.edictOn && need.item === D.EDICT.ch && !doneToday && have >= need.n) {   // 試做：交魚的時候，說「尾」還是照舊說「魚」
+            btns.push({ label: '遞過去，說「這一尾給你」', primary: true, act: () => { const res = this.deliver(v); st.line = res.line; st.extra = res.extra || ''; } });
+            btns.push({ label: '遞過去，照舊說「' + SLIP + D.EDICT.ch + '」', act: () => { const res = this.deliver(v); st.line = res.line; st.extra = this.sayBanned(v); } });
+          } else
           btns.push({ label: '把' + need.item + ' ×' + need.n + '交給' + v.name, primary: true, disabled: doneToday || have < need.n, hint: doneToday ? '今天已經幫過了' : have < need.n ? '你的' + need.item + '不夠' : '', act: () => { const res = this.deliver(v); st.line = res.line; st.extra = res.extra || ''; } });
           if (v.id === 'lu' && wRank(p.weapon) < wRank('棍')) btns.push({ label: '請魯生削一根木棍（木 ×2）', disabled: this.inv('木') < 2, hint: '木頭不夠', act: () => { this.addItem('木', -2); p.weapon = '棍'; st.line = '拿去，櫟木的，結實。遇到野獸別硬拚，打不過就跑。'; this.log('魯生替你削了一根木棍。'); this.toast('手上有了木棍：打一下扣五點命。'); } });
           if (v.id === 'fan') this.peddlerButtons(btns, st);
@@ -773,10 +956,38 @@
         return { title: v.name, glyph: v.ch, glyphInk: v.def.ink, sub: D.famWord(r.fam) + ' · ' + (this.npcs.doing(v) || ''), body, buttons: btns };
       });
     }
+    // 試做：禁令底下的說話。頭一回先說說這件事；有人會說溜嘴；愛說話的人會把聽來的事告訴你
+    edictTalk(v, st) {
+      const E = D.EDICT, t = D.TALK[v.id], r = this.rel[v.id], f = this.flags;
+      if (t.edict && r.edictSaid !== f.edict.postedDay) { r.edictSaid = f.edict.postedDay; st.line = t.edict[(this.day + v.k) % t.edict.length]; }
+      const p = E.slip[v.id];
+      if (p && t.slip && f.slipDay[v.id] !== this.day && ((v.id === 'zhou' && !f.zhouSlipped) || this.rand() < p)) {
+        f.slipDay[v.id] = this.day; if (v.id === 'zhou') f.zhouSlipped = true;
+        st.line = t.slip;
+        const u = this.newRumor(v.id); this.overhear(u, v.id); st.slip = u;
+        this.log(v.name + '跟你說話時說溜了嘴，說了那個字。');
+        return;
+      }
+      const u = (f.rumors || []).find((x) => !x.punished && x.knows[v.id] && !x.knows.player && x.who !== v.id && x.who !== 'player' && !x.hush[v.id]);
+      if (u && t.rumor && this.rand() < Math.max(0.5, E.spread[v.id] || 0)) {
+        const who = this.npcs.by[u.who].name;
+        u.knows.player = 1; st.extra = '「' + esc(t.rumor.replace('{who}', who)) + '」';
+        this.log(v.name + '跟你說：' + who + '說溜了嘴。');
+      }
+    }
+    // 試做：你照舊說了那個字。說給誰聽的，他不會說出去；旁邊的人就難說了
+    sayBanned(v) {
+      const u = this.newRumor('player'), r = this.rel[v.id], p = this.player;
+      u.knows[v.id] = 1; u.hush[v.id] = 1; this.overhear(u, v.id);
+      r.fam++; p.joy = Math.min(100, p.joy + 3);
+      this.log('你照舊說了那個字。' + v.name + '愣了一下，笑了。');
+      return '（' + v.name + '愣了一下，笑了：「好久沒聽人這樣叫它了。」）';
+    }
     peddlerButtons(btns, st) {
       const p = this.player, S = D.PEDDLER.sell;
       if (wRank(p.weapon) < wRank('刀')) btns.push({ label: '買一把柴刀（' + S['刀'] + '文，打一下扣八點命）', disabled: p.coins < S['刀'], hint: '錢不夠', act: () => { p.coins -= S['刀']; p.weapon = '刀'; st.line = '好刀，對岸鐵匠打的。'; this.toast('手上有了柴刀。'); } });
       btns.push({ label: '買一罐藥膏（' + S['藥膏'] + '文）', disabled: p.coins < S['藥膏'], hint: '錢不夠', act: () => { p.coins -= S['藥膏']; this.addItem('藥膏', 1); st.line = '傷口抹一點，好得快。'; } });
+      if (this.edictOn && this.inv(D.EDICT.ch) > 0) btns.push({ label: '私下賣一份' + D.EDICT.ch + '給他（' + D.EDICT.blackPrice + '文，你有 ' + this.inv(D.EDICT.ch) + '）', act: () => { this.addItem(D.EDICT.ch, -1); p.coins += D.EDICT.blackPrice; st.line = D.TALK.fan.edict[0]; } });   // 試做：集上不收，只能私下賣
       for (const m in D.PEDDLER.buy) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '給他（+' + D.PEDDLER.buy[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.PEDDLER.buy[m]; st.line = '這' + m + '不錯，我收了。'; } });
     }
     chat(v) {
@@ -852,7 +1063,17 @@
     }
 
     // ---------- 共同建設：榜上的村中事、棄屋的修繕 ----------
-    openBoard() {
+    // 試做：榜上的告示
+    openNotice() {
+      this.flags.edict.read = true;
+      this.openPanel(() => ({
+        title: '告示', glyph: '諭', glyphInk: '#8f2c20', sub: '貼在井邊的榜上，官印還是紅的',
+        body: '<div class="notice">' + D.EDICT.notice.map((l, k) => (k === 0 ? '<h3>' + esc(l) + '</h3>' : '<p>' + esc(l) + '</p>')).join('') + '</div><p class="meta">榜上原來的村中事還在，貼在告示旁邊。</p>',
+        buttons: [{ label: '看榜上的村中事', act: () => { this.closePanel(); this.openBoard(true); } }, { label: '離開', act: () => this.closePanel() }]
+      }));
+    }
+    openBoard(skipNotice) {
+      if (this.edictOn && !skipNotice) return this.openNotice();
       if (this.electionPending()) return this.openElection(() => this.openBoard());
       if (!this.isHead && !this.projects.nova.done) return this.openProject('nova');   // 一開始榜上只有南街添屋
       this.openPanel(() => {
@@ -954,14 +1175,15 @@
         const p = this.player;
         if (!open) return { title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '已收攤', body: '<p>攤子都收了，明早七點再開。</p>', buttons: [{ label: '離開', act: () => this.closePanel() }] };
         const btns = [];
-        for (const m in D.MARKET_SELL) if (this.inv(m) > 0) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
-        for (const m in D.MARKET_BUY) btns.push({ label: '買一份' + m + '（' + D.MARKET_BUY[m] + '文）', primary: true, disabled: p.coins < D.MARKET_BUY[m], hint: p.coins < D.MARKET_BUY[m] ? '錢不夠' : '', act: () => { this.addItem(m, 1); p.coins -= D.MARKET_BUY[m]; this.toast('買了一份' + m + '，−' + D.MARKET_BUY[m] + '文'); } });
+        const banned = (m) => this.edictOn && m === D.EDICT.ch;   // 試做：帳上寫不得，集上不收也不賣
+        for (const m in D.MARKET_SELL) if (this.inv(m) > 0 && !banned(m)) btns.push({ label: '賣一份' + m + '（+' + D.MARKET_SELL[m] + '文，你有 ' + this.inv(m) + '）', act: () => { this.addItem(m, -1); p.coins += D.MARKET_SELL[m]; this.toast('賣了一份' + m + '，+' + D.MARKET_SELL[m] + '文'); } });
+        for (const m in D.MARKET_BUY) if (!banned(m)) btns.push({ label: '買一份' + m + '（' + D.MARKET_BUY[m] + '文）', primary: true, disabled: p.coins < D.MARKET_BUY[m], hint: p.coins < D.MARKET_BUY[m] ? '錢不夠' : '', act: () => { this.addItem(m, 1); p.coins -= D.MARKET_BUY[m]; this.toast('買了一份' + m + '，−' + D.MARKET_BUY[m] + '文'); } });
         btns.push({ label: '離開', act: () => this.closePanel() });
         const fan = this.npcs.by.fan;
         return {
           title: '村集', glyph: '集', glyphInk: '#6a4a30', sub: '你有 ' + p.coins + ' 文',
           body: '<p>' + (at.length ? at.join('、') + '在集上。' : '這會兒集上人少，午後才熱鬧。') + '</p><p class="meta">集上收米、魚、木、石、草、皮、肉、骨；賣米和魚。茶葉要到茶肆買。' +
-            (fan.here ? '貨郎老范今天在，刀和藥膏找他。' : '刀和藥膏要等貨郎老范的船。') + '</p>', buttons: btns
+            (fan.here ? '貨郎老范今天在，刀和藥膏找他。' : '刀和藥膏要等貨郎老范的船。') + '</p>' + (this.edictOn ? '<p class="meta">告示貼出來以後，帳簿上寫不得『魚』，集上不收也不賣。</p>' : ''), buttons: btns
         };
       });
     }
@@ -1103,7 +1325,7 @@
         const p = this.player;
         const known = this.npcs.list.filter((v) => this.rel[v.id].met);
         const people = known.length ? known.map((v) => {
-          const r = this.rel[v.id], ask = r.needDay === this.day ? '今天幫過了' : '想要 ' + v.def.need.item + ' ×' + v.def.need.n;
+          const r = this.rel[v.id], ask = !v.def.need ? '' : r.needDay === this.day ? '今天幫過了' : '想要 ' + v.def.need.item + ' ×' + v.def.need.n;
           return '<li><span class="g" style="color:' + v.def.ink + '">' + v.ch + '</span><div><b>' + v.name + '</b>　' + D.famWord(r.fam) + '　<span class="meta">' + ask + '</span><br><span class="meta">' + esc(v.def.about) + (r.helped ? '　' + esc(v.def.helped) : '') + '</span></div></li>';
         }).join('') : '<li class="meta">還沒認識誰。走近村民按 E 說話。</li>';
         const far = Object.keys(this.flags.farFirst).map((id) => this.world.areas[id] && this.world.areas[id].name).filter(Boolean);
@@ -1130,6 +1352,7 @@
           '<h3>操作</h3><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向鍵走路；點地面就走過去，點村民、門、林子、野獸會走到旁邊再做事。<kbd>E</kbd> 和身邊的人、門、採集處互動（好幾樣在旁邊時會讓你選）；野獸在身邊時 <kbd>E</kbd> 是打，按住連著打。<kbd>Enter</kbd> 也能互動；對話、面板、地圖開著時，<kbd>Enter</kbd> 合上。<kbd>空白鍵</kbd> 採集身邊的林子、石灘、草叢、田、水邊或井（面對的那一處優先），按住會一回接一回採。<kbd>M</kbd> ' + (this.gen ? this.gen.geo.mapName : '全圖') + '（只框走過的那一塊），<kbd>J</kbd> 見聞錄，<kbd>Esc</kbd> 暫停（面板開著時先合上面板）。手機：點地面走路，右下角「互動」，上面那顆「採集」。</p>' +
           '<p>畫面左邊的「近日要事」列出今天認識的人想要什麼、手上夠不夠，榜上的事湊到哪裡，離下一個名分還差多少。點「近日要事」收起整欄，點段落標題收起那一段。</p>' +
           '<h3>地勢</h3><p>每開一局，種子會挑一種地勢：海島、高原、大江兩岸或巨湖周圍，地圖都是八百見方。村子本身的樣子不變，四周的山水每一局都不同。高原上一層一層的「崖」爬不上去，找「坡」走上走下；溪上每隔一段有獨木橋；大江的對岸要坐船（還沒做）。見聞錄最上面寫著這一局的地勢與種子。</p>' +
+          '<h3>試做：禁『魚』字令</h3><p>標題頁的開關打開時，開局那天十一點，縣裡的官差會在井邊的榜上貼出告示：新任縣尊姓余，『魚』字從此不能說、不能寫。寫出來的『魚』『漁』都少一筆，說話時改稱「尾」；集上不收也不賣，只能私下賣給貨郎。有人說溜了嘴，消息會在村民之間傳開；傳到官差耳裡，他回船前就把人帶去縣裡兩天。你在場卻沒報，可能被當成知情不報。和官差說話可以報官領賞；交魚給阿禾時，也可以照舊說那個字。記名兩次會被押去縣裡關一夜。暫停面板可以撤下或再排上這道禁令。</p>' +
           '<h3>過一天</h3><p>到林子伐木、到石灘撿石、割草、收米、捕魚、到井邊汲水。每一處每天能收的次數有限（紅點是還能收的），隔天恢復；採集會花力氣。</p>' +
           '<p>村民頭上的小字是他今天想要的東西。送到他本人手上，他能把手邊的事做成，你也得到銅錢、人望和情分；有幾件事會一直改變村子。</p>' +
           '<h3>野外</h3><p>野兔、土撥鼠見人就跑；野鹿、野羊、野牛被打才還手；野豬、野狼少見，靠近就撲上來，夜裡的狼更兇。打到的皮、肉、骨可以賣、可以吃（灶上烤）、骨頭能在家裡的臼研成骨粉肥田。命用完會昏倒，醒來在家裡。人跑得比野獸快，打不過就跑。</p>' +
@@ -1145,7 +1368,12 @@
         title: '暫停', glyph: '止', glyphInk: '#51473b', sub: '第' + zh(this.slot) + '格存檔 · 第' + zh(this.day) + '日 ' + hhmm(this.min),
         body: '<p>村子停在這一刻。按 <kbd>Esc</kbd> 或 <kbd>Enter</kbd> 繼續。</p>',
         buttons: [{ label: '繼續', primary: true, act: () => this.closePanel() }, { label: '怎麼玩', act: () => { this.closePanel(); this.openHelp(); } },
-          { label: '存檔，回到標題頁', act: () => { this.save(); this.closePanel(); this.running = false; showStart(this); } }]
+          { label: '存檔，回到標題頁', act: () => { this.save(); this.closePanel(); this.running = false; showStart(this); } },
+          { label: this.flags.edict ? '試做：撤下禁『魚』字令' : '試做：貼出禁『魚』字令', act: () => {
+            if (this.flags.edict) { this.stopEdict(); this.toast('（試做）禁『魚』字令撤下了。', 3000); return; }
+            this.startEdict(); const e = this.flags.edict;
+            this.toast('（試做）官差' + (e.day === this.day ? '今天' : '明天') + '十點會從渡口上岸，十一點在榜上貼出禁『魚』字令。', 5000);
+          } }]
       }));
     }
 
@@ -1158,14 +1386,15 @@
     renderPanel() {
       if (!this.panel) return;
       const spec = this.panel.builder(); this.panel.spec = spec; this.panel.chooser = !!spec.chooser;
-      $('p-glyph').textContent = spec.glyph || ''; $('p-glyph').style.color = spec.glyphInk || '';
-      $('p-title').textContent = spec.title || ''; $('p-sub').textContent = spec.sub || '';
-      $('p-body').innerHTML = spec.body || ''; $('p-body').classList.toggle('hidden', !spec.body);
+      const on = this.edictOn;
+      $('p-glyph').innerHTML = censor(esc(spec.glyph || ''), on); $('p-glyph').style.color = spec.glyphInk || '';
+      $('p-title').innerHTML = censor(esc(spec.title || ''), on); $('p-sub').innerHTML = censor(esc(spec.sub || ''), on);
+      $('p-body').innerHTML = censor(spec.body || '', on); $('p-body').classList.toggle('hidden', !spec.body);
       const box = $('p-btns'); box.innerHTML = '';
       spec.buttons.forEach((b, k) => {
         const el = document.createElement('button');
         el.className = 'pbtn' + (b.primary ? ' primary' : ''); el.disabled = !!b.disabled; el.type = 'button';
-        el.innerHTML = '<kbd>' + (k + 1) + '</kbd><span>' + esc(b.label) + '</span>' + (b.disabled && b.hint ? '<small>' + esc(b.hint) + '</small>' : '');
+        el.innerHTML = '<kbd>' + (k + 1) + '</kbd><span>' + censor(esc(b.label), on) + '</span>' + (b.disabled && b.hint ? '<small>' + censor(esc(b.hint), on) + '</small>' : '');
         el.addEventListener('click', () => this.pressButton(k));
         box.appendChild(el);
       });
@@ -1189,7 +1418,7 @@
 
     // ---------- 介面 ----------
     toast(text, ms) {
-      const box = $('toasts'), el = document.createElement('div'); el.className = 'toast'; el.textContent = text; box.appendChild(el);
+      const box = $('toasts'), el = document.createElement('div'); el.className = 'toast'; el.innerHTML = censor(esc(text), this.edictOn); box.appendChild(el);
       while (box.children.length > 4) box.removeChild(box.firstChild);
       setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 500); }, ms || 2600);
     }
@@ -1204,15 +1433,15 @@
       }
       $('hud').classList.toggle('hurt', this.hurtT > 0);
       // 背包：前七樣總是在，後面的有了才顯示
-      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage, p.mp, p.weapon, p.armor]);
+      const sig = JSON.stringify([p.inv, p.coins, p.renown, p.courage, p.mp, p.weapon, p.armor, this.edictOn]);
       if (force || sig !== this.bagSig) {
         this.bagSig = sig;
         const bag = $('bag');
-        bag.innerHTML = '<span class="chip coin" title="銅錢"><b>文</b>' + p.coins + '</span>' +
+        bag.innerHTML = censor('<span class="chip coin" title="銅錢"><b>文</b>' + p.coins + '</span>' +
           D.ITEMS.filter((n, k) => k < D.CORE_ITEMS || this.inv(n) > 0).map((n) => '<button class="chip item' + (this.inv(n) ? '' : ' zero') + '" data-item="' + n + '" title="' + esc(D.ITEM_INFO[n]) + '"><b>' + n + '</b>' + this.inv(n) + '</button>').join('') +
           '<span class="chip stat" title="手上的傢伙：打一下扣幾點命">手 ' + p.weapon + (p.armor ? '・皮襖' : '') + '</span>' +
           '<span class="chip stat" title="人望：街坊對你幫忙的認可">望 ' + p.renown + '</span><span class="chip stat" title="膽氣：第一次在遠處採集時增長">膽 ' + p.courage + '</span>' +
-          '<span class="chip stat" title="魄力：帶頭做公共的事時增長">魄 ' + p.mp + '</span>';
+          '<span class="chip stat" title="魄力：帶頭做公共的事時增長">魄 ' + p.mp + '</span>', this.edictOn);
       }
       // 提示
       let tip = '', g = null;
@@ -1224,8 +1453,8 @@
         if (c.length) tip = '<kbd>E</kbd>' + (same ? '<kbd>空白</kbd>' : '') + ' ' + esc(c[0].label) + (c.length > 1 && c[0].type !== 'beast' ? '<span class="more">　還有 ' + (c.length - 1) + ' 樣</span>' : '');
         if (g && !same) tip += '<span class="more">' + (tip ? '　' : '') + '<kbd>空白</kbd> ' + D.GATHER[g.kind].verb + '</span>';
       }
-      if (tip !== this.tipSig) {
-        this.tipSig = tip; $('prompt').innerHTML = tip; $('prompt').classList.toggle('hidden', !tip);
+      if (tip + this.edictOn !== this.tipSig) {
+        this.tipSig = tip + this.edictOn; $('prompt').innerHTML = censor(tip, this.edictOn); $('prompt').classList.toggle('hidden', !tip);
         $('btn-act').classList.toggle('ready', !!tip && !this.action);
         $('btn-gather').classList.toggle('ready', !!g && !!this.world.leftOf(g, this.day));
       }
@@ -1238,12 +1467,25 @@
       const hot = [], rb = this.beastsOn && this.beasts.raider();
       if (rb && !rb.fleeing) hot.push({ t: '野豬在拱村西的田', s: '十點前趕走', cls: 'warn' });
       if (this.electionPending()) hot.push({ t: '大夥有話想對你說', s: '去井邊的榜', cls: 'warn' });
+      // 試做：禁字令。你知道的事、它傳到多少人耳裡、誰被帶走了
+      const e = this.flags.edict;
+      if (e && e.posted) {
+        if (!e.read) hot.push({ t: '井邊的榜上貼了新告示', s: '去看看', cls: 'warn' });
+        if (this.npcs.by.cha.here) hot.push({ t: '官差今天在村裡', s: '說話小心', cls: 'warn' });
+        for (const u of this.knownRumors()) {
+          const n = Object.keys(u.knows).filter((k) => k !== 'player').length;
+          hot.push({ t: (u.who === 'player' ? '你說了那個字' : esc(this.npcs.by[u.who].name) + '說溜了嘴') + (u.noted ? '（你記下了）' : ''), s: u.reported ? '官差知道了' : n ? '已有 ' + n + ' 人知道' : '只有你知道', cls: 'warn' });
+        }
+        const dt = this.flags.detained || {};
+        for (const id in dt) if (dt[id] > this.day) hot.push({ t: esc(this.npcs.by[id].name) + '被帶去縣裡', s: '第' + zh(dt[id]) + '日回來', cls: 'dim' });
+        if (this.flags.marked) hot.push({ t: '你被記名 ' + this.flags.marked + ' 次', s: '再犯押縣', cls: 'warn' });
+      }
       if (hot.length) secs.push({ id: 'hot', name: '急事', n: hot.length, rows: hot });
       // 鄰里：認識的人今天想要的東西，手上夠的排前面
       const ppl = [], done = [];
       let unmet = 0;
       for (const v of this.npcs.list) {
-        if (!v.here || (v.def.region && !this.flags.luwan)) continue;
+        if (!v.here || v.def.official || (v.def.region && !this.flags.luwan)) continue;
         const r = this.rel[v.id];
         if (!r.met) { unmet++; continue; }
         if (r.needDay === this.day) { done.push(v.name); continue; }
@@ -1292,7 +1534,7 @@
       if (!f.all) h += secs.map((s) => '<div class="t-sec' + (f[s.id] ? ' folded' : '') + '" data-sec="' + s.id + '"><button type="button" class="t-sh" data-fold="' + s.id + '" aria-expanded="' + !f[s.id] + '"><span>' + s.name + '</span><span class="t-n">' + (f[s.id] ? (s.n ? s.n + ' 件　' : '') + '▸' : '▾') + '</span></button>' +
         (f[s.id] ? '' : '<ul>' + s.rows.map((r) => '<li' + (r.cls ? ' class="' + r.cls + '"' : '') + '><span class="tt">' + r.t + '</span>' + (r.s ? '<span class="ts">' + r.s + '</span>' : '') +
           (r.sub ? '<span class="tsub">' + r.sub + '</span>' : '') + (r.bar !== undefined ? '<i class="tbar" style="--p:' + r.bar.toFixed(3) + '"></i>' : '') + '</li>').join('') + '</ul>') + '</div>').join('');
-      if (force || h !== this.taskSig) { this.taskSig = h; $('tasks').innerHTML = h; $('tasks').classList.toggle('folded', !!f.all); }
+      if (force || h !== this.taskSig) { this.taskSig = h; $('tasks').innerHTML = censor(h, this.edictOn); $('tasks').classList.toggle('folded', !!f.all); }
       this.tasksR = f.all ? 0 : $('tasks').getBoundingClientRect().right;   // 畫面據此讓位（只在窄螢幕）
     }
     toggleFold(k) {
@@ -1416,6 +1658,11 @@
     const want = parseInt(params.get('slot'), 10);
     game.slot = want >= 1 && want <= D.SAVE_SLOTS ? want : Game.lastSlot();
     const askSeed = parseInt(params.get('seed'), 10);   // 網址指定種子（測試用）：新的一天用這個種子
+    // 試做：禁『魚』字令的開關（記在這個瀏覽器；網址 ?edict=1／0 優先）
+    const demoText = () => { const b = $('b-edict'); b.textContent = '試做・禁「魚」字令：' + (game.edictDemo ? '開（新的一天十一點，官差來貼告示）' : '關'); b.setAttribute('aria-pressed', game.edictDemo ? 'true' : 'false'); };
+    { let v = params.get('edict'); if (v === null) { try { v = localStorage.getItem(D.DEMO_KEY); } catch (e) { v = null; } } game.edictDemo = v !== '0'; }
+    demoText();
+    $('b-edict').addEventListener('click', () => { game.edictDemo = !game.edictDemo; try { localStorage.setItem(D.DEMO_KEY, game.edictDemo ? '1' : '0'); } catch (e) { /* 存不了就只記這一回 */ } demoText(); });
     const fresh = () => withLoading('落筆中……鋪一片新的山水', () => game.newGame(isNaN(askSeed) ? undefined : askSeed));
     $('b-continue').addEventListener('click', () => { const s = Game.readSave(game.slot); if (s) withLoading('落筆中……', () => game.load(s)); });
     $('b-new').addEventListener('click', () => {

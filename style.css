@@ -168,6 +168,17 @@ button.chip:hover { border-color: var(--line); background: var(--paper-2); }
 .start-btns button.primary { background: var(--red); border-color: var(--red-2); color: #f7efe0; }
 .start-btns button:disabled { opacity: .4; cursor: default; }
 #start-note { color: var(--red-2); min-height: 1.4em; font-size: 14px; }
+.demo-toggle { margin-top: 10px; border: 1px dashed var(--red-2); background: transparent; color: var(--red-2); border-radius: 4px; padding: 6px 12px; font: 14px/1.4 var(--font); }
+.demo-toggle[aria-pressed="false"] { color: var(--dim); border-color: var(--line); }
+
+/* 試做：禁字令。寫出來的禁字缺筆（魚少底下四點，漁少右下），說溜嘴的那個字標紅 */
+.qb { display: inline-block; line-height: 1; }
+.qb-bottom { clip-path: inset(0 0 26% 0); }
+.qb-right { clip-path: polygon(0 0, 100% 0, 100% 74%, 46% 74%, 46% 100%, 0 100%); }
+.slip { color: var(--red); font-weight: normal; text-decoration: underline wavy rgba(180, 57, 42, .6); text-underline-offset: 3px; }
+.notice { border: 1px solid rgba(143, 44, 32, .5); background: rgba(255, 252, 240, .7); padding: 8px 14px; border-radius: 3px; }
+.notice h3 { text-align: center; color: var(--red-2); letter-spacing: .3em; margin: 2px 0 6px; }
+.notice p { margin: 4px 0; }
 .fine { color: var(--dim); font-size: 13px; }
 #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--paper); font: 28px var(--font); color: var(--ink-2); }
 
